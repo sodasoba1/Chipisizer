@@ -1,0 +1,8 @@
+/build/
+switch/build/
+switch/chipisizer.*
+__pycache__/
+# Music and songs stay out of here
+/music/
+/_OLDFILES/
+/*-repo.zip

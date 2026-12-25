@@ -1,0 +1,54 @@
+BSD 3-Clause License
+
+The files in src/third_party/mame_sound are from MAME, with changes for libvgm by Valley Bell.
+shim.h is part of Chipisizer. Copyright holders:
+
+c140.c         R. Belmont
+c219.c         R. Belmont, superctr, Valley Bell
+c352.c         R. Belmont, superctr
+c6280_mame.c   Charles MacDonald
+es5503.c       R. Belmont
+gb_mame.c      Wilbert Pol, Anthony Kruize
+iremga20.c     Acho A. Tang,R. Belmont, Valley Bell
+k007232.c      Nicola Salmoria,Hiromitsu Shioya, Mao, cam900
+k051649.c      Bryan McPhail
+k053260.c      Ernesto Corvi, Alex W. Jackson
+k054539.c      Olivier Galibert
+multipcm.c     Miguel Angel Horna
+okiadpcm.c     Andrew Gardner,Aaron Giles
+okim6258.c     Barry Rodewald
+okim6295.c     Mirko Buffoni,Aaron Giles
+pokey.c        Brad Oliver, Eric Smith, Juergen Buchmueller
+qsound_mame.c  Paul Leaman, Miguel Angel Horna
+rf5c68.c       Olivier Galibert,Aaron Giles
+saa1099_mame.c Juergen Buchmueller, Manuel Abadia
+segapcm.c      Hiromitsu Shioya, Olivier Galibert
+sn76496.c      Nicola Salmoria
+upd7759.c      Juergen Buchmueller, Mike Balfour, Howie Cohen, Olivier Galibert, Aaron Giles
+x1_010.c       Luca Elia
+ymz280b.c      Aaron Giles
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

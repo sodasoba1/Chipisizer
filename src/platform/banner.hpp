@@ -1,0 +1,22 @@
+#ifndef RECCA_PLATFORM_BANNER_HPP
+#define RECCA_PLATFORM_BANNER_HPP
+
+#include "platform/canvas.hpp"
+#include "platform/theme.hpp"
+
+#include <string>
+#include <vector>
+
+namespace recca::platform {
+
+// Large letters made of characters, for the screen and for text files.
+constexpr int kBannerStyles = 9;
+const char* banner_style_name(int style);
+// Rows of UTF-8, each with the same number of characters
+std::vector<std::string> make_banner(const std::string& text, int style);
+// Fits it into an area.  time moves its colors.
+void draw_banner(Canvas& canvas, const Theme& theme, const std::vector<std::string>& rows, const Area& area, float time);
+
+} // namespace recca::platform
+
+#endif // RECCA_PLATFORM_BANNER_HPP
