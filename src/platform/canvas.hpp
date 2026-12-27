@@ -87,6 +87,8 @@ public:
     void box(const Area& area, float radius, const Paint& paint);
     // A plain box without smooth edges, for thousands of small ones.
     void quad(const Area& area, Color color);
+    // The same between pixels, for thin strokes that go straight across or down.
+    void stroke(const Area& area, Color color);
     void frame(const Area& area, float radius, float thickness, const Paint& paint);
     // A frame with a color for every place: along goes once around, 0..1, and x and y are the
     // distance from the left and the top.  step is the distance between two such places.
@@ -148,7 +150,10 @@ private:
 
     // The points are in pixels, on the shape's edge.
     void fill_outline(const std::vector<Point>& outline, const Paint& paint);
-    std::vector<Point> rounded(const Area& area, float radius) const;
+    // Stays until the next shape
+    const std::vector<Point>& rounded(const Area& area, float radius);
+    std::vector<Point> outline_; // of the shape that is being drawn
+    std::vector<Point> ways_;
     void picture(float x, float y, float w, float h, const TextureArea& area, Color color);
     Color faded(Color color) const { return with_opacity(color, opacity_); }
 };

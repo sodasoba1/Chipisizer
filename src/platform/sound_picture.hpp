@@ -2,6 +2,7 @@
 #define RECCA_PLATFORM_SOUND_PICTURE_HPP
 
 #include <array>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -33,6 +34,11 @@ public:
     const std::array<Band, kBands>& bands() const { return bands_; }
     // What is heard now, mono; the middle one is the moment itself.
     const std::vector<float>& samples() const { return samples_; }
+    // What was heard lately, from the oldest column on: how loud each band was, 0..255
+    static constexpr std::size_t kColumns = 96;
+    static constexpr float kColumnTime = 0.05f; // seconds
+    using Column = std::array<std::uint8_t, kBands>;
+    const Column& column(std::size_t place) const { return columns_[(column_at_ + place) % kColumns]; }
     // The frequency in the middle of a band.
     static float frequency(float band);
 
@@ -47,8 +53,13 @@ private:
     std::vector<float> long_levels_; // in dB, one for each step of the frequency
     std::vector<float> short_levels_;
     std::array<Band, kBands> bands_{};
+    std::array<Column, kColumns> columns_{};
+    std::size_t column_at_ = 0; // the oldest one
+    Column loudest_{};          // since the last one
+    float column_since_ = 0.0f;
+    std::vector<std::complex<float>> work_;
 
-    static void measure(const float* samples, std::size_t count, std::vector<float>& levels);
+    void measure(const float* samples, std::size_t count, std::vector<float>& levels);
 };
 
 } // namespace recca::platform

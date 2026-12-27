@@ -94,6 +94,19 @@ public:
         return !over_;
     }
 
+    // What the file or its tags say about a song
+    void read_length(int song) {
+        gme_info_t* about = nullptr;
+        if (gme_track_info(emulator_, &about, song) != nullptr || about == nullptr) {
+            return;
+        }
+        const int all = about->length > 0 ? about->length
+            : about->loop_length > 0 ? std::max(about->intro_length, 0) + 2 * about->loop_length : 0;
+        full_length_ = all / 1000.0;
+        gme_free_info(about);
+    }
+    double full_length() const override { return full_length_; }
+
     void set_channel_options(const ChannelOptions& options) override {
         if (options == options_ && set_) {
             return;
@@ -168,6 +181,7 @@ public:
     }
 
 private:
+    double full_length_ = 0.0;
     ChannelOptions options_;
     bool set_ = false;
     Music_Emu* emulator_;
@@ -192,9 +206,11 @@ std::unique_ptr<MusicStream> open_console_music(std::vector<std::uint8_t> file, 
     }
     auto player = std::make_unique<ConsolePlayer>(emulator);
     songs = std::max(gme_track_count(emulator), 1);
-    if (gme_start_track(emulator, std::clamp(pick(songs, 1, wanted), 1, songs) - 1) != nullptr) {
+    const int song = std::clamp(pick(songs, 1, wanted), 1, songs) - 1;
+    if (gme_start_track(emulator, song) != nullptr) {
         return nullptr;
     }
+    player->read_length(song);
     return player;
 }
 

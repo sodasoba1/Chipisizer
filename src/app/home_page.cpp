@@ -1,5 +1,7 @@
 #include "app/home_page.hpp"
 
+#include "platform/banner.hpp"
+
 namespace chipisizer {
 
 using recca::platform::mix;
@@ -16,6 +18,12 @@ constexpr const char* kAbout[HomePage::kCards] = {
 constexpr int kColors[HomePage::kCards] = {4, 6, 1, 3};
 
 } // namespace
+
+HomePage::HomePage(Session& session) : Page(session) {
+    for (std::size_t card = 0; card < titles_.size(); ++card) {
+        titles_[card] = recca::platform::make_banner(kNames[card], recca::platform::kFigletStyle);
+    }
+}
 
 int HomePage::first_focus() const { return kCardSpot; }
 
@@ -36,7 +44,10 @@ std::string HomePage::help(int id) const {
     if (id == kExit) {
         return "ENDS CHIPISIZER. SAVE YOUR SONG IN REBIRTH FIRST";
     }
-    return id == kOptions ? "VOLUME, COLORS, MUSIC FOLDER, TILT AND RUMBLE" : "";
+    if (id >= kCardSpot && id < kCardSpot + kCards) {
+        return kAbout[id - kCardSpot];
+    }
+    return id == kOptions ? "VOLUME, MUSIC FOLDER, TILT AND RUMBLE, THE AMP AND THE THEMES" : "";
 }
 
 void HomePage::draw(Ui& ui, const Area& area) {
@@ -49,9 +60,8 @@ void HomePage::draw(Ui& ui, const Area& area) {
         const Color color = track_color(kColors[number]);
         ui.canvas.box(place, 10.0f, {with_opacity(color, 0.55f), with_opacity(color, 0.12f), true});
         ui.canvas.frame(place, 10.0f, 1.5f, with_opacity(color, 0.8f));
-        (void)ui.canvas.text(place.x + 16.0f, place.y + 30.0f, Font::kTitle, kNames[number], kWhite);
-        (void)ui.canvas.text(place.x + 16.0f, place.y + 57.0f, Font::kSmall,
-                             ui.canvas.fit(Font::kSmall, kAbout[number], place.width - 24.0f, false), ui.theme.text);
+        (void)recca::platform::draw_banner(ui.canvas, kWhite, mix(color, kWhite, 0.35f), titles_[number],
+                                           {place.x + 16.0f, place.y + 14.0f, place.width - 32.0f, place.height - 50.0f}, ui.time, false);
         if (!sounds[number].empty()) {
             const float y = place.y + place.height - 18.0f;
             ui.canvas.box({place.x + 16.0f, y - 4.0f, 8.0f, 8.0f}, 4.0f, kWhite);

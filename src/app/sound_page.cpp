@@ -14,6 +14,7 @@ namespace {
 enum Spot {
     kRackOn = 10, kPreset, kWhere, kReset,
     kSid = 20, kStereo, kDendy, kTriangle, kNoiseSoft, kPops, kBeat, kAllOn,
+    kBass = 40, kRoom,
     kOutputSpot = 100, // + output
     kKnobSpot = 200,   // + knob
     kMuteSpot = 300,   // + channel
@@ -28,6 +29,8 @@ SettingRow row_of(int id) {
     case kTriangle: return SettingRow::kSmoothTriangle;
     case kNoiseSoft: return SettingRow::kSoftNoise;
     case kPops: return SettingRow::kNoPops;
+    case kBass: return SettingRow::kBass;
+    case kRoom: return SettingRow::kRoom;
     default: return SettingRow::kBeatSound;
     }
 }
@@ -43,7 +46,7 @@ int SoundPage::preset() const {
 }
 
 bool SoundPage::is_value(int id) const {
-    return id == kPreset || (id >= kSid && id <= kBeat) || (id >= kKnobSpot && id < kKnobSpot + static_cast<int>(kRackKnobs));
+    return id == kPreset || (id >= kSid && id <= kBeat) || id == kBass || id == kRoom || (id >= kKnobSpot && id < kKnobSpot + static_cast<int>(kRackKnobs));
 }
 
 float SoundPage::distance(int id) const { return id >= kKnobSpot ? 6.0f : 16.0f; }
@@ -87,7 +90,7 @@ void SoundPage::change(int id, int amount) {
         settings_.rack.on = true;
     } else if (id == kSid) {
         settings_.channels.sid_model = (settings_.channels.sid_model + one + 3) % 3;
-    } else if (id > kSid && id <= kBeat) {
+    } else if ((id > kSid && id <= kBeat) || id == kBass || id == kRoom) {
         change_setting(settings_, row_of(id), one);
     }
 }
@@ -108,7 +111,7 @@ std::string SoundPage::help(int id) const {
     case kWhere: return "THE PLAYER ALONE, OR THE SYNTHS, REBIRTH AND THE TOYS, TOO";
     case kReset: return "ALL KNOBS TO WHERE THEY DO NOTHING";
     case kSid: return "THE C64'S OLD CHIP IS WARM AND DIRTY, THE NEW ONE CLEAN";
-    case kStereo: case kDendy: case kTriangle: case kNoiseSoft: case kPops: case kBeat: return setting_help(row_of(id));
+    case kStereo: case kDendy: case kTriangle: case kNoiseSoft: case kPops: case kBeat: case kBass: case kRoom: return setting_help(row_of(id));
     default: return "";
     }
 }
@@ -120,8 +123,13 @@ void SoundPage::draw(Ui& ui, const Area& area) {
 
     // The machines
     float y = area.y;
-    head(area.x, y, "THE WAY OUT: AS IF IT CAME FROM");
-    y += kHead;
+    constexpr float kFirstHead = 24.0f;
+    constexpr float kSmall = 122.0f;
+    head(area.x, y + 2.0f, "AS IF IT CAME FROM");
+    const float right = area.x + area.width;
+    ui.value({right - 2.0f * kSmall - 4.0f, y, kSmall, kBar}, kBass, setting_label(SettingRow::kBass), setting_value(settings_, SettingRow::kBass));
+    ui.value({right - kSmall, y, kSmall, kBar}, kRoom, setting_label(SettingRow::kRoom), setting_value(settings_, SettingRow::kRoom));
+    y += kFirstHead;
     constexpr int kAcross = 6;
     constexpr int kCount = static_cast<int>(OutputStage::kCount);
     const float width = (area.width + 4.0f) / kAcross;

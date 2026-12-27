@@ -139,6 +139,7 @@ void Session::next_machine(int on_track, int direction) {
     } while (!synth::is_offered(static_cast<synth::Machine>(number))
              || (!solo && synth::is_drums(static_cast<synth::Machine>(number)) != drums));
     keys_off(on_track);
+    synth::carry_steps(song(), on_track, static_cast<synth::Machine>(number), root);
     what.set_machine(static_cast<synth::Machine>(number));
     what.moves = {};
     synth::apply_preset(what, 0);
@@ -468,9 +469,7 @@ void Session::save_sound_as(const std::string& name) {
 void Session::use_sound(const synth::Track& from) {
     synth::Track& now = current();
     remember();
-    if (synth::is_drums(now.machine) != synth::is_drums(from.machine)) { // its patterns mean nothing there
-        now.patterns = {};
-    }
+    synth::carry_steps(song(), track, from.machine, root);
     now.machine = from.machine;
     std::copy_n(from.knobs.begin(), synth::kMachineKnobs, now.knobs.begin());
     now.fm = from.fm;

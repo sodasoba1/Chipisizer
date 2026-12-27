@@ -12,7 +12,10 @@ namespace recca {
 
 // New formulas by a number: the same kind and number always make the same one.
 enum class BeatKind {
-    kClassic, kSierpinski, kMelody, kChip, kChords, kDrums, kSong, kEuclid, kAutomaton, kChaos, kFractal, kWild,
+    // Whole beats: drums, bass and what goes with them, with parts that come and go
+    kHouse, kAcid, kBreaks, kJungle, kHipHop, kElectro, kSynthwave, kChipSong, kDrums,
+    // Formulas, from simple ideas
+    kClassic, kSierpinski, kMelody, kChip, kChords, kEuclid, kAutomaton, kChaos, kFractal, kWild,
     kCount
 };
 constexpr int kBeatSeeds = 10000;

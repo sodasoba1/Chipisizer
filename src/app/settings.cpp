@@ -57,8 +57,8 @@ void for_each_number(PlayerSettings& settings, Visit visit) {
     flag("patching", settings.patching);
     number("player_size", settings.player_size, 0, 2);
     flag("time_left", settings.time_left);
-    flag("player_pad", settings.player_pad);
-    number("chip_seconds", settings.jukebox.chip_seconds, 0, 1000);
+    flag("pad_beside_list", settings.player_pad); // another name than before, so that everyone sees it once
+    flag("endless", settings.jukebox.endless);
     flag("rack", settings.rack.on);
     flag("rack_all", settings.rack.everything);
     constexpr const char* kKnobNames[recca::kRackKnobs] = {"rack_speed", "rack_low", "rack_middle", "rack_high", "rack_tube", "rack_crush",
@@ -85,9 +85,7 @@ const char* on_off(bool on) {
 const char* setting_label(SettingRow row) {
     switch (row) {
     case SettingRow::kVolume: return "VOLUME";
-    case SettingRow::kColors: return "COLORS";
     case SettingRow::kStereo: return "STEREO";
-    case SettingRow::kOutput: return "SOUND OUTPUT";
     case SettingRow::kBass: return "BASS BOOST";
     case SettingRow::kRoom: return "ROOM";
     case SettingRow::kSmoothTriangle: return "SMOOTH TRIANGLE";
@@ -95,7 +93,7 @@ const char* setting_label(SettingRow row) {
     case SettingRow::kNoPops: return "REMOVE POPS";
     case SettingRow::kDendy: return "DENDY PULSES";
     case SettingRow::kBeatSound: return "BYTEBEAT SOUND";
-    case SettingRow::kChipTime: return "CHIP TUNES PLAY";
+    case SettingRow::kTracksEnd: return "TRACKS PLAY";
     case SettingRow::kFolder: return "MUSIC FOLDER";
     case SettingRow::kMotion: return "TILT AND SHAKE";
     case SettingRow::kRumble: return "RUMBLE";
@@ -108,9 +106,7 @@ const char* setting_label(SettingRow row) {
 
 const char* setting_help(SettingRow row) {
     switch (row) {
-    case SettingRow::kColors: return "THE PAGE LOOK HAS ALL THEMES, YOUR OWN COLORS AND THE LETTERS";
     case SettingRow::kStereo: return "NSF: THE ORIGINAL IS MONO";
-    case SettingRow::kOutput: return "THE FILTERS OF THE CONSOLE";
     case SettingRow::kBass: return "MORE BELOW 120 HZ";
     case SettingRow::kRoom: return "AN ECHO";
     case SettingRow::kSmoothTriangle: return "NSF: NO STEPS IN THE BASS";
@@ -118,7 +114,7 @@ const char* setting_help(SettingRow row) {
     case SettingRow::kNoPops: return "NSF: NO CLICKS BETWEEN NOTES";
     case SettingRow::kDendy: return "NSF: 25% AND 50% PULSES SWAPPED, AS IN THE DENDY AND MANY CLONES";
     case SettingRow::kBeatSound: return "CLEAN: NO FALSE TONES. RAW: AS IN A BROWSER. SOFT: AS FROM A SMALL SPEAKER";
-    case SettingRow::kChipTime: return "HOW LONG MUSIC WITHOUT AN END GOES ON BEFORE THE NEXT TRACK";
+    case SettingRow::kTracksEnd: return "FULL LENGTH: MUSIC THAT GOES AROUND PLAYS UNTIL ALL OF IT WAS HEARD TWICE";
     case SettingRow::kFolder: return "FOR ANY OTHER FOLDER GO TO THE FILES PAGE";
     case SettingRow::kMotion: return "WHAT MOVING THE JOY-CON DOES. BALLS ALWAYS ROLL";
     case SettingRow::kPatching: return "ON: ALL SECTIONS PLAY TOGETHER IN TIME, AND THE CHAOS PAD BENDS THEM ALL";
@@ -129,9 +125,7 @@ const char* setting_help(SettingRow row) {
 std::string setting_value(const PlayerSettings& settings, SettingRow row) {
     switch (row) {
     case SettingRow::kVolume: return std::to_string(settings.volume * 10) + "%";
-    case SettingRow::kColors: return settings.colors < platform::kThemeCount ? platform::kThemes[settings.colors].name : "YOUR OWN";
     case SettingRow::kStereo: return platform::stereo_name(settings.channels.stereo);
-    case SettingRow::kOutput: return platform::output_name(settings.stage.output);
     case SettingRow::kBass: return platform::strength(settings.stage.bass);
     case SettingRow::kRoom: return platform::strength(settings.stage.room);
     case SettingRow::kSmoothTriangle: return on_off(settings.channels.smooth_triangle);
@@ -140,10 +134,7 @@ std::string setting_value(const PlayerSettings& settings, SettingRow row) {
     case SettingRow::kDendy: return on_off(settings.channels.swapped_duty);
     case SettingRow::kPatching: return on_off(settings.patching);
     case SettingRow::kBeatSound: return recca::beat_sound_name(static_cast<recca::BeatSound>(settings.channels.beat_sound));
-    case SettingRow::kChipTime: {
-        const int seconds = settings.jukebox.chip_seconds;
-        return seconds == 0 ? "WITHOUT END" : std::to_string(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + std::to_string(seconds % 60);
-    }
+    case SettingRow::kTracksEnd: return settings.jukebox.endless ? "WITHOUT END" : "THEIR FULL LENGTH";
     case SettingRow::kMotion: {
         constexpr const char* kNames[kMotionCount] = {"OFF", "BENDS THE PITCH", "TURNS THE TONE", "CHAOS PAD", "SHAKER"};
         return kNames[settings.motion];
@@ -161,15 +152,8 @@ void change_setting(PlayerSettings& settings, SettingRow row, int direction) {
     case SettingRow::kVolume:
         settings.volume = std::clamp(settings.volume + direction, 0, kFullVolume);
         break;
-    case SettingRow::kColors:
-        settings.colors =
-            (settings.colors + direction + platform::kThemeCount + 1) % (platform::kThemeCount + 1);
-        break;
     case SettingRow::kStereo:
         settings.channels.stereo = step(settings.channels.stereo, direction);
-        break;
-    case SettingRow::kOutput:
-        settings.stage.output = step(settings.stage.output, direction);
         break;
     case SettingRow::kBass:
         settings.stage.bass = std::clamp(settings.stage.bass + direction, 0, kStageMax);
@@ -197,14 +181,7 @@ void change_setting(PlayerSettings& settings, SettingRow row, int direction) {
         settings.channels.beat_sound = (settings.channels.beat_sound + direction + kSounds) % kSounds;
         break;
     }
-    case SettingRow::kChipTime: {
-        constexpr int kTimes[] = {60, 90, 120, 150, 180, 240, 300, 420, 600, 0};
-        constexpr int kCount = static_cast<int>(std::size(kTimes));
-        const auto now = std::find(std::begin(kTimes), std::end(kTimes), settings.jukebox.chip_seconds);
-        const int number = now == std::end(kTimes) ? 3 : static_cast<int>(now - std::begin(kTimes));
-        settings.jukebox.chip_seconds = kTimes[(number + direction + kCount) % kCount];
-        break;
-    }
+    case SettingRow::kTracksEnd: settings.jukebox.endless = !settings.jukebox.endless; break;
     default: break;
     }
 }

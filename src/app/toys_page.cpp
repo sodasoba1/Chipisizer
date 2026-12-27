@@ -25,8 +25,11 @@ enum Spot {
     kChordSpot = 60,   // + chord + 7 * kind
     kPlanetSpot = 100, // + 3 * planet: on, steps, degree
     kRingSpot = 130,   // + 4 * ring: drum, hits, steps, turned
+    kLaneSpot = 150,   // + 2 * lane: on, drum
+    kBeat = 160, kMixBeat, kNoHits,
     kCellSpot = 1000,  // + 16 * row + column
-    kField = 2000,
+    kHitSpot = 1500,   // + 32 * lane + step
+    kField = 2000, kDialSpot,
     kPad = 3000, kEffect, kHold,
 };
 constexpr const char* kRoots[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -35,13 +38,25 @@ constexpr int kKindCount = 3;
 constexpr Color kWhite{255, 255, 255};
 constexpr Color kBlack{0, 0, 0};
 constexpr float kRound = 6.2831853f;
+constexpr float kDialPart = 0.8f; // how much of its square the dial fills
+constexpr int kLaneColors[Toys::kLanes] = {4, 6, 3, 1};
+
+bool is_hit_spot(int id) { return id >= kHitSpot && id < kHitSpot + Toys::kLanes * Toys::kDial; }
+
+// Taking a hit away takes its accent, too.
+void set_hit(Toys::Lane& lane, int step, bool on) {
+    const std::uint32_t bit = 1u << step;
+    lane.hits = on ? lane.hits | bit : lane.hits & ~bit;
+    lane.accents &= lane.hits;
+}
 
 } // namespace
 
 int ToysPage::first_focus() const { return kToySpot; }
 
 bool ToysPage::is_value(int id) const {
-    return (id >= kTempo && id <= kOctave) || id == kLife || id == kGravity || id == kStyle || id == kEffect
+    return (id >= kTempo && id <= kOctave) || id == kLife || id == kGravity || id == kStyle || id == kEffect || id == kBeat
+        || (id >= kLaneSpot && id < kLaneSpot + 2 * Toys::kLanes && (id - kLaneSpot) % 2 == 1)
         || (id >= kPlanetSpot && id < kPlanetSpot + 3 * Toys::kPlanets && (id - kPlanetSpot) % 3 != 0)
         || (id >= kRingSpot && id < kRingSpot + 4 * Toys::kRings);
 }
@@ -91,6 +106,28 @@ bool ToysPage::down(std::int64_t finger, int id, Point at) {
         cell = paints_;
         return true;
     }
+    if (is_hit_spot(id)) {
+        lane_ = (id - kHitSpot) / Toys::kDial;
+        Toys::Lane& lane = session_.toys.lanes[static_cast<std::size_t>(lane_)];
+        const int step = (id - kHitSpot) % Toys::kDial;
+        painter_ = finger;
+        paints_ = (lane.hits >> step & 1u) == 0u;
+        set_hit(lane, step, paints_);
+        return true;
+    }
+    if (id == kDialSpot) {
+        Toys::Lane& lane = session_.toys.lanes[static_cast<std::size_t>(lane_)];
+        const float x = 2.0f * at.x - 1.0f;
+        const float y = 2.0f * at.y - 1.0f;
+        if (std::hypot(x, y) < 0.5f * kDialPart) {
+            Toys::turn(lane);
+        } else {
+            const float around = std::atan2(x, -y) / kRound; // from the top, with the clock
+            const int step = (static_cast<int>(std::lround(around * Toys::kDial)) + Toys::kDial) % Toys::kDial;
+            set_hit(lane, step, (lane.hits >> step & 1u) == 0u);
+        }
+        return true;
+    }
     if (id == kField && toy_ == static_cast<int>(Toy::kBounce)) {
         session_.toys.throw_ball(std::clamp(at.x, 0.02f, 0.98f), std::clamp(at.y, 0.02f, 0.98f), session_.chance());
         session_.toys.runs[static_cast<std::size_t>(Toy::kBounce)] = true;
@@ -110,6 +147,8 @@ void ToysPage::drag(std::int64_t finger, int id, Point at) {
     } else if (finger == painter_ && id >= kCellSpot && id < kCellSpot + Toys::kColumns * Toys::kRows) {
         session_.toys.cells[static_cast<std::size_t>((id - kCellSpot) % Toys::kColumns)]
                            [static_cast<std::size_t>((id - kCellSpot) / Toys::kColumns)] = paints_;
+    } else if (finger == painter_ && is_hit_spot(id) && (id - kHitSpot) / Toys::kDial == lane_) { // along its own row
+        set_hit(session_.toys.lanes[static_cast<std::size_t>(lane_)], (id - kHitSpot) % Toys::kDial, paints_);
     }
 }
 
@@ -141,7 +180,27 @@ void ToysPage::act(int id, Act act) {
         planet.on = !planet.on;
         return;
     }
+    if (is_hit_spot(id)) { // X or Y: loud or not
+        lane_ = (id - kHitSpot) / Toys::kDial;
+        Toys::Lane& lane = toys.lanes[static_cast<std::size_t>(lane_)];
+        const std::uint32_t bit = 1u << (id - kHitSpot) % Toys::kDial;
+        lane.hits |= bit;
+        lane.accents ^= bit;
+        return;
+    }
+    if (id >= kLaneSpot && id < kLaneSpot + 2 * Toys::kLanes) {
+        lane_ = (id - kLaneSpot) / 2;
+        bool& on = toys.lanes[static_cast<std::size_t>(lane_)].on;
+        on = (id - kLaneSpot) % 2 == 0 ? !on : on;
+        return;
+    }
     switch (id) {
+    case kMixBeat: toys.mix_beat(now.chance()); break;
+    case kNoHits:
+        for (Toys::Lane& lane : toys.lanes) {
+            lane.hits = lane.accents = 0u;
+        }
+        break;
     case kRun: now.run_toy(toy_); break;
     case kHold: pad_.toggle_hold(); break;
     case kScatter: toys.scatter(now.chance()); break;
@@ -205,7 +264,14 @@ void ToysPage::change(int id, int amount) {
         }
         return;
     }
+    if (id >= kLaneSpot && id < kLaneSpot + 2 * Toys::kLanes) {
+        lane_ = (id - kLaneSpot) / 2;
+        int& drum = toys.lanes[static_cast<std::size_t>(lane_)].drum;
+        drum = (id - kLaneSpot) % 2 == 1 ? (drum + one + synth::kDrums) % synth::kDrums : drum;
+        return;
+    }
     switch (id) {
+    case kBeat: toys.use_beat((toys.beat() + one + Toys::kBeats) % Toys::kBeats); break;
     case kTempo: now.song().tempo = std::clamp(now.song().tempo + amount, kSlowest, kFastest); break;
     case kPlayer: now.next_machine(now.melody_for_toys(), one); break;
     case Spot::kDrums: now.next_machine(now.drums_for_toys(), one); break;
@@ -225,11 +291,16 @@ void ToysPage::change(int id, int amount) {
 }
 
 std::string ToysPage::help(int id) const {
+    if (is_hit_spot(id)) {
+        return "A: A HIT. X: A LOUD ONE";
+    }
     switch (id) {
     case kLife: return "BARS UNTIL THE NEXT GENERATION, AS IN CONWAY'S GAME";
     case kRun: return "THE TOYS CAN RUN TOGETHER";
     case kPlayer: return "THE SYNTH THAT PLAYS THE NOTES OF THE TOYS";
-    case Spot::kDrums: return "THE DRUM MACHINE FOR EUCLID AND THE BALLS";
+    case Spot::kDrums: return "THE DRUM MACHINE FOR EUCLID AND THE SHAPES";
+    case kDialSpot: return "TAP THE RING FOR A HIT, THE MIDDLE TO TURN THE SHAPE";
+    case kBeat: return "READY BEATS. ONE OF THEM REPLACES YOUR HITS";
     case kPad: case kEffect: case kHold: return pad_.help(id == kHold ? 11 : 10);
     default: return toy_ < kBanner ? toy_about(static_cast<Toy>(toy_)) : "LARGE LETTERS FOR A TEXT FILE";
     }
@@ -303,6 +374,7 @@ void ToysPage::draw(Ui& ui, const Area& area) {
     case Toy::kGrid: draw_grid(ui, rest); break;
     case Toy::kBounce: draw_bounce(ui, rest); break;
     case Toy::kOrbits: draw_orbits(ui, rest); break;
+    case Toy::kShapes: draw_shapes(ui, rest); break;
     default: draw_euclid(ui, rest); break;
     }
     // The chaos pad is always at hand
@@ -465,6 +537,140 @@ void ToysPage::draw_euclid(Ui& ui, const Area& area) {
         ui.value({left + half + 4.0f, y, half, high}, id + 1, "HITS", std::to_string(ring.hits));
         ui.value({left, y + high + 3.0f, half, high}, id + 2, "STEPS", std::to_string(ring.steps));
         ui.value({left + half + 4.0f, y + high + 3.0f, half, high}, id + 3, "TURNED", std::to_string(ring.turned));
+    }
+}
+
+void ToysPage::draw_shapes(Ui& ui, const Area& area) {
+    const Toys& toys = session_.toys;
+    const bool runs = toys.runs[static_cast<std::size_t>(Toy::kShapes)] && toys.dial() >= 0.0f;
+    const int step_now = runs ? static_cast<int>(toys.dial()) : -1;
+    const int on = session_.drums_for_toys();
+    const Machine machine = on < 0 ? Machine::kDrums909 : session_.song().tracks[static_cast<std::size_t>(on)].machine;
+    constexpr float kRow = 15.0f;
+    constexpr float kNames = 11.0f; // over the steps
+    const float bars = kNames + kRow * Toys::kLanes;
+    const auto beat_text = [](int beat) { return std::to_string(beat / 4 + 1) + "." + std::to_string(beat % 4 + 1); };
+
+    // The dial
+    const float side = area.height - bars - 5.0f;
+    const Area dial{area.x, area.y, side * 1.2f, side};
+    const Area square{dial.x + (dial.width - side) / 2.0f, dial.y, side, side};
+    const Point middle{square.x + side / 2.0f, square.y + side / 2.0f};
+    const float radius = side / 2.0f * kDialPart;
+    const auto place_at = [&](float step, float reach) {
+        const float angle = kRound * (step / static_cast<float>(Toys::kDial) - 0.25f);
+        return Point{middle.x + reach * std::cos(angle), middle.y + reach * std::sin(angle)};
+    };
+    const auto dot = [&](Point at, float size, Color color) {
+        ui.canvas.box({at.x - size, at.y - size, 2.0f * size, 2.0f * size}, size, color);
+    };
+    ui.canvas.box(dial, 9.0f, {mix(kBlack, ui.theme.main, 0.12f), kBlack, true});
+    for (int step = 0; step < Toys::kDial; ++step) {
+        const auto at = static_cast<float>(step);
+        ui.canvas.line(place_at(at, radius), place_at(at + 1.0f, radius), 0.8f, with_opacity(ui.theme.dim, 0.35f));
+        dot(place_at(at, radius), step % 4 == 0 ? 1.6f : 1.0f, with_opacity(ui.theme.dim, 0.8f));
+        if (step % 4 == 0) {
+            const Point text = place_at(at, radius + 11.0f);
+            ui.label({text.x - 12.0f, text.y - 5.0f, 24.0f, 10.0f}, Font::kTiny, beat_text(step / 4), ui.theme.dim);
+        }
+    }
+    // The chosen shape comes last, on top of the others
+    for (int turn = 1; turn <= Toys::kLanes; ++turn) {
+        const int number = (lane_ + turn) % Toys::kLanes;
+        const Toys::Lane& lane = toys.lanes[static_cast<std::size_t>(number)];
+        const Color color = track_color(kLaneColors[number]);
+        const float strength = !lane.on ? 0.15f : number == lane_ ? 1.0f : 0.6f;
+        const float flash = runs ? lane.light : 0.0f;
+        std::vector<Point> corners;
+        for (int step = 0; step < Toys::kDial; ++step) {
+            if ((lane.hits >> step & 1u) != 0u) {
+                corners.push_back(place_at(static_cast<float>(step), radius));
+            }
+        }
+        if (corners.size() > 2u) {
+            ui.canvas.polygon(corners, with_opacity(color, (0.10f + 0.12f * flash) * strength));
+        } else if (corners.size() == 1u) {
+            corners.push_back(middle); // a ray
+        }
+        const std::size_t edges = corners.size() == 2u ? 1u : corners.size();
+        for (std::size_t edge = 0; edge < edges; ++edge) {
+            const Point from = corners[edge];
+            const Point to = corners[(edge + 1u) % corners.size()];
+            ui.canvas.line(from, to, 6.0f + 3.0f * flash, with_opacity(color, 0.12f * strength)); // its glow
+            ui.canvas.line(from, to, 3.2f, with_opacity(color, 0.22f * strength));
+            ui.canvas.line(from, to, 1.2f, with_opacity(mix(color, kWhite, 0.4f * flash), 0.9f * strength));
+        }
+        for (int step = 0; step < Toys::kDial; ++step) {
+            if ((lane.hits >> step & 1u) == 0u) {
+                continue;
+            }
+            const Point at = place_at(static_cast<float>(step), radius);
+            const float light = lane.lit == step ? flash : 0.0f;
+            const float size = ((lane.accents >> step & 1u) != 0u ? 4.4f : 3.2f) + 2.5f * light;
+            if (light > 0.05f) {
+                dot(at, size + 5.0f * light, with_opacity(color, 0.3f * light));
+            }
+            dot(at, size, with_opacity(mix(color, kWhite, light), lane.on ? 1.0f : 0.3f));
+        }
+    }
+    if (runs) {
+        const Point end = place_at(toys.dial(), radius * 0.93f);
+        ui.canvas.line(middle, end, 1.0f, kWhite);
+        dot(end, 1.8f, kWhite);
+    }
+    dot(middle, 2.0f, kWhite);
+    ui.place(square, kDialSpot, 9.0f);
+
+    // The drums
+    const float left = dial.x + dial.width + 10.0f;
+    const float width = area.x + area.width - left;
+    const float row = (side + 4.0f) / (Toys::kLanes + 1);
+    for (int number = 0; number < Toys::kLanes; ++number) {
+        const Toys::Lane& lane = toys.lanes[static_cast<std::size_t>(number)];
+        const Color color = track_color(kLaneColors[number]);
+        const float y = area.y + static_cast<float>(number) * row;
+        const int id = kLaneSpot + 2 * number;
+        if (number == lane_) {
+            ui.canvas.box({left - 6.0f, y, 2.5f, row - 4.0f}, 1.0f, color);
+        }
+        ui.button({left, y, width * 0.24f, row - 4.0f}, id, lane.on ? "ON" : "OFF", lane.on, color);
+        ui.value({left + width * 0.24f + 4.0f, y, width * 0.76f - 4.0f, row - 4.0f}, id + 1, "DRUM", drum_name(machine, lane.drum));
+    }
+    const float last = area.y + row * Toys::kLanes;
+    ui.value({left, last, width * 0.56f, row - 4.0f}, kBeat, "BEAT", Toys::beat_name(toys.beat()));
+    ui.button({left + width * 0.56f + 4.0f, last, width * 0.2f, row - 4.0f}, kMixBeat, "MIX", true, ui.theme.main);
+    ui.button({left + width * 0.76f + 8.0f, last, width * 0.24f - 8.0f, row - 4.0f}, kNoHits, "WIPE", false);
+
+    // The same as bars, a row for each drum
+    constexpr float kTitles = 56.0f;
+    const float top = area.y + area.height - bars;
+    const float each = (area.width - kTitles) / Toys::kDial;
+    for (int step = 0; step < Toys::kDial; step += 4) {
+        const Area over{area.x + kTitles + static_cast<float>(step) * each - 6.0f, top, each + 12.0f, kNames - 1.0f};
+        ui.label(over, Font::kTiny, beat_text(step / 4), ui.theme.text);
+    }
+    for (int number = 0; number < Toys::kLanes; ++number) {
+        const Toys::Lane& lane = toys.lanes[static_cast<std::size_t>(number)];
+        const Color color = track_color(kLaneColors[number]);
+        const float y = top + kNames + static_cast<float>(number) * kRow;
+        (void)ui.canvas.text(area.x, y + (kRow - 2.0f) / 2.0f, Font::kTiny,
+                             ui.canvas.fit(Font::kTiny, drum_name(machine, lane.drum), kTitles - 4.0f, false),
+                             with_opacity(color, lane.on ? 1.0f : 0.4f));
+        for (int step = 0; step < Toys::kDial; ++step) {
+            const Area cell{area.x + kTitles + static_cast<float>(step) * each, y, each - 1.8f, kRow - 2.0f};
+            const bool there = (lane.hits >> step & 1u) != 0u;
+            const bool loud = (lane.accents >> step & 1u) != 0u;
+            const float light = runs && there && lane.lit == step ? lane.light : 0.0f;
+            if (light > 0.05f) {
+                ui.canvas.box({cell.x - 3.0f, cell.y - 3.0f, cell.width + 6.0f, cell.height + 6.0f}, 5.0f, with_opacity(color, 0.4f * light));
+            }
+            ui.canvas.box(cell, 2.5f, there ? with_opacity(mix(color, kWhite, std::max(light, loud ? 0.25f : 0.0f)), !lane.on ? 0.3f : loud ? 1.0f : 0.75f)
+                                            : with_opacity(ui.theme.dim, step % 4 == 0 ? 0.28f : 0.13f));
+            if (step == step_now) {
+                ui.canvas.frame(cell, 2.5f, 1.2f, kWhite);
+            }
+            ui.place(cell, kHitSpot + number * Toys::kDial + step, 2.5f);
+        }
     }
 }
 

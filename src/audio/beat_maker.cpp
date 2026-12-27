@@ -109,17 +109,7 @@ std::vector<int> tune(Dice& dice, const Scale& scale, int count, int lowest, int
     return notes;
 }
 
-int kick_bits(Dice& dice) { return dice.of(std::array<int, 7>{0x1111, 0x1111, 0x0911, 0x4911, 0x0449, 0x2451, 0x1151}); }
-int snare_bits(Dice& dice) { return dice.of(std::array<int, 5>{0x1010, 0x1010, 0x9010, 0x1210, 0x5010}); }
 int hat_bits(Dice& dice) { return dice.of(std::array<int, 6>{0x4444, 0x5555, 0xFFFF, 0xDDDD, 0x7777, 0xD5D5}); }
-
-std::string drums(Dice& dice, bool first_line) {
-    return fill("i=t>>10&15,\nb=t&1023,\nk=($>>i&1)*sin($*(1-exp(-b/$))+b/$)*(1-b/1024)*$,\n"
-                "s=($>>i&1)*(random()-.5)*(1-b/1024)**$*$,\nh=($>>i&1)*(random()-.5)*exp(-b/$)*$",
-                hex(kick_bits(dice)), text(dice.from(18, 40)), text(dice.from(70, 160)), text(dice.from(18, 34)), text(first_line ? 58 : 44),
-                hex(snare_bits(dice)), text(dice.from(1, 3)), text(first_line ? 90 : 62), hex(hat_bits(dice)), text(dice.from(50, 220)),
-                text(first_line ? 50 : 34));
-}
 
 // Any formula at all, from t, shifts and signs
 std::string wild(Dice& dice, int depth) {
@@ -138,7 +128,307 @@ std::string wild(Dice& dice, int depth) {
     return "(" + wild(dice, depth - 1) + sign + (sign == "%" ? "(1+(" + right + "&255))" : right) + ")";
 }
 
+// --- Whole beats ------------------------------------------------------------------
+
+// x is a hit, the first step is the lowest bit.
+constexpr int bits(const char* steps) {
+    int result = 0;
+    for (int i = 0; steps[i] != '\0'; ++i) {
+        result |= steps[i] != '-' ? 1 << i : 0;
+    }
+    return result;
+}
+
+constexpr int kRest = 99;
+constexpr int kNote = 40; // all below it are notes, so a rest that is turned a little is still one
+
+enum class Drone { kSaw, kSquare, kSub, kTriangle, kAcid };           // of the bass
+enum class Keys { kNone, kStabs, kSoft, kPad, kArpeggio };            // chords
+enum class Lead { kNone, kPulse, kSaw, kBell };
+
+struct Style {
+    int tempo;
+    double swing; // of two steps, how much the first one has
+    std::vector<int> kick, snare, ghost, hat, open;
+    double kick_low, kick_drop, kick_long; // Hz, Hz more at first, how fast it dies
+    double snare_tone, snare_long;
+    std::vector<std::vector<int>> bass;    // half tones over the root of the chord, or kRest
+    Drone drone;
+    Keys keys;
+    Lead lead;
+    std::vector<int> stabs; // when the chords sound
+    double duck;            // how much the kick pushes the rest away
+    double dirt;
+    bool crackle;
+    bool quick; // the chords change with each bar and not each second one
+};
+
+Style style_of(BeatKind kind, Dice& dice) {
+    constexpr int R = kRest;
+    const auto any = [&dice](std::initializer_list<int> list) { return dice.of(std::vector<int>(list)); };
+    switch (kind) {
+    case BeatKind::kHouse:
+        return {dice.from(119, 127), dice.of(std::array<double, 3>{0.5, 0.54, 0.57}),
+                {bits("x---x---x---x---")}, {bits("----x-------x---")}, {0, bits("-------x--------"), bits("--------------x-")},
+                {bits("x-xxx-xxx-xxx-xx"), bits("xxxxxxxxxxxxxxxx"), bits("-x-x-x-x-x-x-x-x")}, {bits("--x---x---x---x-")},
+                50, 190, 6.5, 180, 17,
+                {{R, R, 0, R, R, R, 0, R, R, R, 0, R, R, 0, 12, R}, {0, R, R, 0, R, R, 12, R, R, 0, R, R, 10, R, 12, R}, {R, R, 0, 0, R, R, 0, 12, R, R, 0, 0, R, R, 7, 10},
+                 {0, R, 0, R, R, 0, R, R, 7, R, R, 7, R, R, 10, R}},
+                dice.chance(60) ? Drone::kSaw : Drone::kSquare, Keys::kStabs, dice.chance(45) ? Lead::kBell : Lead::kNone,
+                {bits("---x--x-----x---"), bits("x--x--x---x--x--"), bits("--x---x---x---x-"), bits("---x------x--x--")}, 0.7, 1.2, false, dice.chance(50)};
+    case BeatKind::kAcid:
+        return {dice.from(126, 138), 0.5, {bits("x---x---x---x---")}, {bits("----x-------x---"), 0}, {0, bits("---------------x")},
+                {bits("x-x-x-x-x-x-x-x-"), bits("xxxxxxxxxxxxxxxx")}, {bits("--x---x---x---x-")}, 47, 220, 7.0, 200, 20,
+                {}, Drone::kAcid, dice.chance(35) ? Keys::kStabs : Keys::kNone, Lead::kNone, {bits("x-----------x---"), bits("------x---------")}, 0.45, 1.6, false, false};
+    case BeatKind::kBreaks:
+        return {dice.from(104, 138), dice.of(std::array<double, 3>{0.5, 0.53, 0.56}),
+                {bits("x-----x---x-----"), bits("x-x-------x-----"), bits("x--x------x--x--"), bits("x-----x--xx-----"), bits("x-x---x---x-----")},
+                {bits("----x-------x---")}, {bits("-------x-x------"), bits("--x----x-x-----x"), bits("-------x-------x"), bits("---------x----x-")},
+                {bits("x-x-x-x-x-x-x-x-"), bits("x-xxx-x-x-xxx-x-")}, {bits("--------------x-"), bits("------x---------"), 0}, 52, 160, 9.0, 190, 15,
+                {{0, R, R, 0, R, R, 3, R, 0, R, R, R, 10, R, 12, R}, {0, 0, R, R, R, R, 0, R, R, R, 3, R, 5, R, 3, R}, {0, R, 12, R, R, 0, R, 10, R, R, 0, R, R, 7, 5, 3},
+                 {0, R, R, R, R, R, 0, 3, R, 5, R, R, 6, R, 5, 3}},
+                dice.chance(65) ? Drone::kSaw : Drone::kSquare, dice.chance(60) ? Keys::kStabs : Keys::kArpeggio, dice.chance(35) ? Lead::kPulse : Lead::kNone,
+                {bits("x---------------"), bits("---x--x---------"), bits("x-----x---------")}, 0.35, 1.9, false, false};
+    case BeatKind::kJungle:
+        return {dice.from(158, 174), 0.5, {bits("x-x-------xx----"), bits("x-x-------x-----"), bits("x---------x--x--")}, {bits("----x-------x---"), bits("----x---------x-")},
+                {bits("-------x-x-----x"), bits("-------x-x------"), bits("--x----x-x--x--x")}, {bits("x-x-x-x-x-x-x-x-"), bits("xxx-x-xxx-xxx-x-")}, {bits("----------x-----"), 0},
+                55, 150, 11.0, 210, 19,
+                {{0, R, R, R, R, R, R, R, R, R, 0, R, R, R, 3, R}, {0, R, R, R, R, R, 7, R, R, R, R, R, 5, R, R, R}, {0, R, R, 0, R, R, R, R, 12, R, R, 10, R, R, R, R}},
+                Drone::kSub, Keys::kPad, dice.chance(45) ? Lead::kBell : Lead::kNone, {1}, 0.3, 1.5, false, false};
+    case BeatKind::kHipHop:
+        return {dice.from(76, 94), dice.of(std::array<double, 4>{0.56, 0.58, 0.6, 0.62}),
+                {bits("x------x--x-----"), bits("x-x----x-xx-----"), bits("x-----xx--x-----"), bits("x--x---x--x----x")}, {bits("----x-------x---")},
+                {0, bits("---------------x"), bits("-------x--------")}, {bits("x-x-x-x-x-x-x-x-"), bits("x-x-x-xxx-x-x-x-")}, {bits("--------------x-"), 0}, 48, 110, 7.0, 170, 14,
+                {{0, R, R, R, R, R, R, 0, R, R, 7, R, R, R, 10, R}, {0, R, R, 0, R, R, R, R, 12, R, 10, R, R, R, 7, R}, {0, R, R, R, R, R, 5, 7, R, R, 0, R, R, R, R, R}},
+                Drone::kSub, Keys::kSoft, dice.chance(55) ? Lead::kBell : Lead::kNone, {bits("x-----x---------"), bits("x---------x-----"), bits("x--x------x-----")}, 0.35, 1.3, true, true};
+    case BeatKind::kElectro:
+        return {dice.from(116, 130), 0.5, {bits("x-----x---x-----"), bits("x--x------x-----"), bits("x-----x---x--x--")}, {bits("----x-------x---")}, {0, bits("--------------x-")},
+                {bits("xxxxxxxxxxxxxxxx"), bits("x-x-x-xxx-x-x-xx")}, {bits("--x-------x-----"), 0}, 46, 90, 4.2, 200, 13,
+                {{0, R, 0, 0, R, 0, R, 12, 0, R, 0, 0, R, 10, R, 12}, {0, 0, R, 0, 12, R, 0, R, 0, 0, R, 3, R, 0, 5, R}, {0, R, 12, R, 0, 0, R, 12, R, 0, 0, R, 12, R, 10, 7}},
+                Drone::kSquare, Keys::kArpeggio, dice.chance(50) ? Lead::kPulse : Lead::kNone, {1}, 0.3, 1.5, false, false};
+    case BeatKind::kSynthwave:
+        return {dice.from(84, 116), 0.5, {bits("x---x---x---x---"), bits("x-------x-------"), bits("x-----x-x-------")}, {bits("----x-------x---")}, {0},
+                {bits("x-x-x-x-x-x-x-x-"), bits("xxxxxxxxxxxxxxxx")}, {bits("--------------x-"), 0}, 50, 130, 6.5, 175, 7,
+                {{0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, R, 0, 12, 0, R, 0, 12, 0, R, 0, 12, 0, R, 7, 12}},
+                Drone::kSaw, Keys::kPad, Lead::kSaw, {1}, 0.55, 1.2, false, true};
+    case BeatKind::kChipSong:
+        return {dice.from(118, 164), 0.5, {bits("x-----x-x-------"), bits("x---x---x---x---"), bits("x-------x-x-----")}, {bits("----x-------x---")}, {0, bits("--------------xx")},
+                {bits("x-x-x-x-x-x-x-x-"), bits("x-xxx-xxx-xxx-xx")}, {0}, 55, 260, 14.0, 240, 22,
+                {{0, R, 0, R, 12, R, 0, R, 0, R, 0, R, 12, R, 7, R}, {0, R, R, 0, R, R, 12, R, 0, R, R, 0, 7, R, 12, R}, {0, 0, 12, 12, 0, 0, 12, 12, 0, 0, 12, 12, 7, 7, 10, 12}},
+                Drone::kTriangle, Keys::kArpeggio, Lead::kPulse, {1}, 0.0, 1.1, false, true};
+    default: { // drums alone, of any of them
+        Style style = style_of(static_cast<BeatKind>(any({0, 2, 2, 3, 4, 5})), dice);
+        style.keys = Keys::kNone;
+        style.lead = Lead::kNone;
+        style.drone = Drone::kSub;
+        style.bass = {{0, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest, kRest}};
+        return style;
+    }
+    }
+}
+
+// A number without zeros that say nothing
+std::string part_text(double value, int decimals = 2) {
+    char digits[48];
+    std::snprintf(digits, sizeof(digits), "%.*f", decimals, value);
+    std::string result = digits;
+    while (result.find('.') != std::string::npos && (result.back() == '0' || result.back() == '.')) {
+        const bool dot = result.back() == '.';
+        result.pop_back();
+        if (dot) {
+            break;
+        }
+    }
+    return result.size() > 1u && result[0] == '0' && result[1] == '.' ? result.substr(1u) : result;
+}
+
+// The line of a 303: sixteenths around one note, with jumps by an octave
+std::vector<int> acid_line(Dice& dice) {
+    std::vector<int> line;
+    constexpr std::array<int, 12> kNotes = {0, 0, 0, 0, 12, 12, 3, 7, 10, -2, 5, 1};
+    for (int i = 0; i < 16; ++i) {
+        line.push_back(i > 0 && dice.chance(22) ? kRest : i == 0 ? 0 : i >= 8 && dice.chance(55) ? line[static_cast<std::size_t>(i - 8)] : dice.of(kNotes));
+    }
+    return line;
+}
+
+// Eighths for four bars.  The first bar is an idea, the third says it again over its own chord,
+// and the second and the fourth answer.
+std::vector<int> lead_line(Dice& dice, const Scale& scale, const std::vector<int>& roots) {
+    static constexpr const char* kRhythms[] = {"x--x--x-", "x-x-xx--", "x--xx-x-", "xx-x--x-", "x---x-x-", "x-xx-x--"};
+    const std::string idea = dice.of(kRhythms);
+    const std::string answer = dice.chance(50) ? "x--x----" : dice.of(kRhythms);
+    std::array<int, 8> way{};
+    for (int& each : way) {
+        each = dice.of(std::array<int, 8>{-2, -1, -1, 0, 1, 1, 2, 3});
+    }
+    std::vector<int> line;
+    int at = dice.of(std::array<int, 3>{2, 4, 7});
+    for (int bar = 0; bar < 4; ++bar) {
+        const int root = roots[static_cast<std::size_t>(bar)];
+        const std::string& rhythm = bar % 2 == 0 ? idea : answer;
+        for (int i = 0; i < 8; ++i) {
+            if (rhythm[static_cast<std::size_t>(i)] == '-') {
+                line.push_back(kRest);
+                continue;
+            }
+            at += bar == 3 && i > 3 ? -1 : way[static_cast<std::size_t>(i + (bar % 2 == 0 ? 0 : 3)) % way.size()];
+            at = at > 11 ? at - 4 : at < 0 ? at + 4 : at;
+            if (i % 4 == 0) { // heavy ones are in the chord
+                for (const int near : {0, 1, -1, 2, -2, 3}) {
+                    const int over = ((at + near - root) % 7 + 7) % 7;
+                    if (over == 0 || over == 2 || over == 4) {
+                        at += near;
+                        break;
+                    }
+                }
+            }
+            line.push_back(scale.at(at));
+        }
+    }
+    return line;
+}
+
+// Everything in one formula that remembers: lists and patterns at its start, then what happens at
+// each step, then the sound.  Values from -1 to 1.
+BeatFile compose(const Style& style, Dice& dice) {
+    constexpr int kSpeed = 22050;
+    BeatFile file;
+    file.settings = {kSpeed, BeatMode::kFloat};
+    const Scale scale = dice.chance(70) ? Scale{{std::begin(kMinor), std::end(kMinor)}} : Scale{{std::begin(kDorian), std::end(kDorian)}};
+    const int key = dice.from(-5, 4); // from A on
+    static constexpr int kWays[][4] = {{0, 5, 2, 6}, {0, 3, 4, 0}, {0, 0, 5, 6}, {0, 6, 5, 6}, {0, 2, 3, 5}, {0, 5, 3, 4}, {0, 0, 3, 5}, {0, 6, 3, 5}};
+    const int* const way = kWays[dice.from(0, static_cast<int>(std::size(kWays)) - 1)];
+    const bool stays = style.drone == Drone::kAcid || (style.drone == Drone::kSquare && dice.chance(50));
+    std::vector<int> degrees;
+    std::vector<int> roots;
+    std::string chords;
+    const bool sevenths = style.keys == Keys::kSoft || dice.chance(50);
+    for (int bar = 0; bar < 4; ++bar) {
+        const int degree = stays && bar < 3 ? 0 : stays ? dice.of(std::array<int, 3>{0, 5, 6}) : way[bar];
+        degrees.push_back(degree);
+        const int root = scale.at(degree);
+        roots.push_back((key + root + 18) % 12 - 6); // from 39 Hz on
+        std::vector<int> chord;
+        for (const int third : {0, 2, 4, sevenths ? 6 : 7}) { // all in one octave, so that the voices move little
+            chord.push_back(((scale.at(degree + third) + 2) % 12 + 12) % 12 - 2 + key + (third == 7 ? 12 : 0));
+        }
+        std::sort(chord.begin(), chord.end());
+        chords += (bar == 0 ? "" : ",") + list_of(chord);
+    }
+    const double step = kSpeed * 15.0 / style.tempo;
+    const int whole = static_cast<int>(std::lround(step));
+    const std::string first = style.swing == 0.5 ? "S" : "S*" + part_text(2.0 * style.swing); // the first of two steps
+    const bool bass = style.drone != Drone::kSub || style.keys != Keys::kNone;
+    const bool keys = style.keys != Keys::kNone;
+    const bool lead = style.lead != Lead::kNone;
+    const auto fall = [](const char* since, double speed) { return std::string("exp(-") + since + "*" + part_text(speed / kSpeed, 6) + ")"; };
+
+    std::string& code = file.code;
+    code = fill("t||(S=$,K=$,N=$,G=$,H=$,O=$,\n", text(whole), hex(dice.of(style.kick)), hex(dice.of(style.snare)), hex(dice.of(style.ghost)), hex(dice.of(style.hat)),
+                hex(dice.of(style.open)));
+    if (bass || keys) {
+        code += fill("R=$,\nB=$,\n", list_of(roots), list_of(style.drone == Drone::kAcid ? acid_line(dice) : dice.of(style.bass)));
+    }
+    if (keys) {
+        code += fill("C=[$],P=$,c=[0,0,0,0],\n", chords, hex(dice.of(style.stabs)));
+    }
+    if (lead) {
+        code += fill("L=$,D=[],\n", list_of(lead_line(dice, scale, degrees)));
+    }
+    code += "I=-1,k=n=h=o=m=q=l=-9e5,v=V=A=F=T=x=y=z=X=Y=0),\n";
+    // The clock.  u: how far it is in this step
+    code += fill("u=t%(2*S),i=(t/(2*S)|0)*2,u<$||(u-=$,i++),\n", first, first);
+    // What begins now.  w: the bar.  Kicks rest in one bar of eight, and the snare rolls in another.
+    code += "i==I||(I=i,b=t-u,p=i&15,w=i>>4,\n";
+    code += "(w&15)==12||K>>p&1&&(k=b),\n";
+    code += "N>>p&1?(n=b,v=1):(G>>p&1||(w&7)==7&&p>11)&&(n=b,v=.35),\n";
+    code += "H>>p&1&&(h=b,V=p%4?.5:.9),O>>p&1&&(o=b)";
+    const std::string bar = style.quick ? "w&3" : "w>>1&3";
+    if (bass || keys) {
+        code += fill(",\nr=R[$],B[p]<$&&(m=b,F=$*2**((r+B[p])/12))", bar, text(kNote), part_text(55.0 / kSpeed, 6));
+    }
+    if (keys) {
+        const char* const height = style.keys == Keys::kArpeggio ? "440" : "220";
+        code += fill(",\nP>>p&1&&(q=b),c=C[$].map(e=>$*2**(e/12))", bar, part_text(std::atof(height) / kSpeed, 6));
+    }
+    if (lead) {
+        code += fill(",\nd=L[i>>1&31],w&4&&!(i&1)&&d<$&&(l=b,T=$*2**($d/12))", text(kNote), part_text(440.0 / kSpeed, 6),
+                     key == 0 ? "" : key > 0 ? text(key) + "+" : "0" + text(key) + "+");
+    }
+    code += "),\n";
+    // The drums
+    code += fill("a=t-k,K0=sin(a*$+$*(1-$))*$,\n", part_text(6.28318 * style.kick_low / kSpeed, 5), part_text(6.28318 * style.kick_drop / 38.0, 1), fall("a", 38.0),
+                 fall("a", style.kick_long));
+    code += fill("j=random()-.5,J=j-z,z=j,g=t-n,\nN0=v*((J*.7+j*.8)*$+.5*sin(g*$)*$),\n", fall("g", style.snare_long), part_text(6.28318 * style.snare_tone / kSpeed, 5), fall("g", 24.0));
+    code += fill("H0=J*(V*$+.6*$),\n", fall("(t-h)", 75.0), fall("(t-o)", 11.0));
+    std::string mix = "K0*.72+N0*.55+H0*.24";
+    const std::string pump = style.duck > 0.0 ? "*(1-" + part_text(style.duck) + "*" + fall("a", 9.0) + ")" : "";
+    // The bass, through a filter of two parts that remembers in x and y
+    if (bass) {
+        code += "f=t-m,";
+        switch (style.drone) {
+        case Drone::kSub:
+            code += fill("W=tanh(1.6*sin(6.283*t*F))*min(1,f/90)*$,\n", fall("f", 2.2 + 0.1 * dice.from(0, 12)));
+            mix += "+W*.42" + pump;
+            break;
+        case Drone::kTriangle:
+            code += fill("W=(abs((t*F*2%1)*4-2)-1)*min(1,f/40)*$,\n", fall("f", 5.0));
+            mix += "+W*.32";
+            break;
+        default: {
+            const bool acid = style.drone == Drone::kAcid;
+            const std::string wave = style.drone == Drone::kSquare ? "(t*F%1<.5)-.5" : acid && dice.chance(40) ? "(t*F*2%1<.5)-.5" : acid ? "t*F*2%1-.5" : "(t*F%1+t*F*1.006%1)/1.5-.7";
+            const std::string open = acid ? fill("$+$*(1+sin(t/$))*$", part_text(0.03 + 0.01 * dice.from(0, 4), 3), part_text(0.1 + 0.02 * dice.from(0, 6)), text(dice.from(60, 200) * 1000),
+                                                 fall("f", 13.0))
+                                          : fill("$+$*$", part_text(0.08 + 0.02 * dice.from(0, 5)), part_text(0.2 + 0.04 * dice.from(0, 7)), fall("f", 9.0));
+            code += fill("Q=$,\nx+=Q*y,y+=Q*($-x-$*y),\nW=x*min(1,f/60)*$,\n", open, wave, acid ? part_text(0.13 + 0.02 * dice.from(0, 6)) : part_text(0.5 + 0.1 * dice.from(0, 5)),
+                         fall("f", acid ? 5.0 : 4.0));
+            mix += fill("+tanh($*W)*.38", acid ? "2.6" : "2") + pump;
+            break;
+        }
+        }
+    }
+    switch (style.keys) {
+    case Keys::kStabs:
+        code += fill("s=t-q,U=(t*c[0]%1+t*c[1]%1+t*c[2]%1+t*c[3]%1-2)*$,\nX+=(.12+.5*$)*(U-X),\n", fall("s", 7.0), fall("s", 14.0));
+        mix += "+X*.4" + pump;
+        break;
+    case Keys::kSoft: // a tine: a sine that shakes another one
+        code += fill("s=t-q,e=$,\nX=(sin(6.283*t*c[0]+e*sin(6.283*t*c[0]))+sin(6.283*t*c[1])+sin(6.283*t*c[2]+e*sin(6.283*t*c[2]))+sin(6.283*t*c[3]))*$*min(1,s/80),\n",
+                     fall("s", 6.0), fall("s", 1.8));
+        mix += "+X*.15" + pump;
+        break;
+    case Keys::kPad:
+        code += fill("U=t*c[0]%1+t*c[1]%1+t*c[2]%1+t*c[3]%1+t*c[0]*1.007%1+t*c[2]*.994%1-3,\nX+=$*(1+.7*sin(t/$))*(U-X),Y+=.4*(X-Y),\n", part_text(0.16 + 0.03 * dice.from(0, 4)),
+                     text(dice.from(40, 120) * 1000));
+        mix += "+Y*.24" + pump;
+        break;
+    case Keys::kArpeggio:
+        code += fill("X=((t*c[i*$&3]*(i&$?2:1)%1<$)-.5)*(1-u/S)*(w&2?1:.6),\n", text(dice.of(std::array<int, 3>{1, 3, 1})), text(dice.of(std::array<int, 3>{4, 8, 2})),
+                     dice.of(std::array<const char*, 3>{".5", ".25", ".125"}));
+        mix += (style.drone == Drone::kTriangle ? "+X*.42" : "+X*.26") + pump;
+        break;
+    case Keys::kNone: break;
+    }
+    if (lead) { // with an echo of three steps, in a list that goes around
+        const std::string bent = "t*T+.004*sin(t/600)";
+        const std::string wave = style.lead == Lead::kPulse ? "((" + bent + ")%1<.25)-.5" : style.lead == Lead::kSaw ? "(" + bent + ")%1+t*T*1.005%1-1"
+                                                                                       : "sin(6.283*t*T+1.5*" + fall("(t-l)", 9.0) + "*sin(18.85*t*T))";
+        code += fill("M=($)*$*min(1,(t-l)/50),\nM+=(D[t%(3*S)]||0)*.42,D[t%(3*S)]=M,\n", wave, fall("(t-l)", style.lead == Lead::kSaw ? 2.5 : 4.0));
+        mix += style.lead == Lead::kBell ? "+M*.22" : "+M*.26";
+    }
+    if (style.crackle) {
+        mix += "+(random()>.9996)*(random()-.5)*.4+J*.012";
+    }
+    code += fill("tanh($*($))*.9", part_text(style.dirt), mix);
+    return file;
+}
+
 BeatFile attempt(BeatKind kind, Dice& dice) {
+    if (kind <= BeatKind::kDrums) {
+        return compose(style_of(kind, dice), dice);
+    }
     BeatFile file;
     std::string& code = file.code;
     const auto number = [&](int first, int last) { return text(dice.from(first, last)); };
@@ -178,7 +468,7 @@ BeatFile attempt(BeatKind kind, Dice& dice) {
         for (int chord = 0; chord < 4; ++chord) {
             chords += (chord == 0 ? "" : ",") + list_of({scale.at(roots[chord]), scale.at(roots[chord] + 2), scale.at(roots[chord] + 4), scale.at(roots[chord]) + 12});
         }
-        code = fill("c=$][t>>14&3],\nq=(n,d)=>(t*2**(n/12)*$&255)<d,\na=q(c[t>>$&3]+12,$)*(60-(t>>5&31)),\n"
+        code = fill("t||(C=$]),c=C[t>>14&3],\nq=(n,d)=>(t*2**(n/12)*$&255)<d,\na=q(c[t>>$&3]+12,$)*(60-(t>>5&31)),\n"
                     "l=q($[t>>11&15]+c[0]+12,$)*(50-(t>>6&31)),\nb=q(c[0]-12,128)*40,\na+l+b+random()*(($>>(t>>10&15)&1)*30*exp(-(t&1023)/120))",
                     chords, dice.of(std::array<const char*, 3>{"1", "1.25", "1.5"}), number(7, 9), text(dice.of(std::array<int, 3>{32, 64, 128})),
                     list_of(tune(dice, {{0, 0, 7, 12}}, 16, 0, 3)), text(dice.of(std::array<int, 3>{32, 64, 128})), hex(hat_bits(dice)));
@@ -190,20 +480,9 @@ BeatFile attempt(BeatKind kind, Dice& dice) {
             const int root = chord == 0 ? 0 : dice.from(-3, 5);
             chords += (chord == 0 ? "" : ",") + list_of({scale.at(root), scale.at(root + 2), scale.at(root + 4), scale.at(root + (dice.chance(50) ? 6 : 7))});
         }
-        code = fill("c=[$][t>>$&3],\nf=n=>(t*2**(n/12)*$&127)*.4+(t*2**(n/12)*$&127)*.3,\ne=$,\n(f(c[0])+f(c[1])+f(c[2])+f(c[3]))*e+(t*2**(c[0]/12)*.5&64)*.6",
+        code = fill("t||(C=[$]),c=C[t>>$&3],\nf=n=>(t*2**(n/12)*$&127)*.4+(t*2**(n/12)*$&127)*.3,\ne=$,\n(f(c[0])+f(c[1])+f(c[2])+f(c[3]))*e+(t*2**(c[0]/12)*.5&64)*.6",
                     chords, number(13, 15), dice.of(std::array<const char*, 3>{"1", "1.5", "2"}), dice.of(std::array<const char*, 3>{"1.01", "2.01", "1.505"}),
                     dice.of(std::array<const char*, 3>{"1", "1-(t&2047)/4096", ".6+.4*sin(t/9e3)"}));
-        break;
-    }
-    case BeatKind::kDrums: code = drums(dice, true) + ",\n128+k+s+h"; break;
-    case BeatKind::kSong: {
-        const std::vector<int> bass = tune(dice, scale, 8, -2, 4);
-        code = drums(dice, false)
-            + fill(",\np=t>>16&7,\nr=$[t>>15&3],\nw=t*2**(($[t>>11&7]+r)/12)*$,\nu=t*2**(($[t>>10&31]+r)/12)*$,\n"
-                   "a=((w&127)-64)*.7*(1-(t&2047)/3e3),\nv=((u&u>>$&127)-32)*.6*(1-(t&1023)/1400),\n128+(p!=0&&p!=4)*k+(p>1&&p!=4)*s+(p>0)*h+a+(p>1)*v",
-                   list_of({0, scale.at(dice.of(std::array<int, 3>{3, 4, 5})), scale.at(dice.of(std::array<int, 3>{-2, 2, -1})), scale.at(dice.of(std::array<int, 3>{0, -1, 4}))}),
-                   list_of(bass), dice.of(std::array<const char*, 2>{".5", "1"}), list_of(tune(dice, scale, 32, 0, 9)),
-                   dice.of(std::array<const char*, 2>{"2", "4"}), number(3, 9));
         break;
     }
     case BeatKind::kEuclid: {
@@ -265,8 +544,15 @@ const char* beat_kind_name(BeatKind kind) {
     case BeatKind::kMelody: return "MELODY";
     case BeatKind::kChip: return "CHIP ARPEGGIO";
     case BeatKind::kChords: return "CHORDS";
+    case BeatKind::kHouse: return "HOUSE";
+    case BeatKind::kAcid: return "ACID";
+    case BeatKind::kBreaks: return "BREAKBEAT";
+    case BeatKind::kJungle: return "JUNGLE";
+    case BeatKind::kHipHop: return "HIP HOP";
+    case BeatKind::kElectro: return "ELECTRO";
+    case BeatKind::kSynthwave: return "SYNTHWAVE";
+    case BeatKind::kChipSong: return "CHIP SONG";
     case BeatKind::kDrums: return "DRUMS";
-    case BeatKind::kSong: return "WHOLE SONG";
     case BeatKind::kEuclid: return "EUCLID";
     case BeatKind::kAutomaton: return "AUTOMATON";
     case BeatKind::kChaos: return "CHAOS THEORY";
@@ -284,8 +570,15 @@ const char* beat_kind_about(BeatKind kind) {
     case BeatKind::kMelody: return "A TUNE IN A LIST, IN A SCALE, OVER A BASS";
     case BeatKind::kChip: return "QUICK ARPEGGIOS AND PULSES, AS ON AN OLD SOUND CHIP";
     case BeatKind::kChords: return "FOUR CHORDS OF SAWS";
-    case BeatKind::kDrums: return "KICK, SNARE AND HAT. EACH HEX NUMBER IS A PATTERN OF 16 BITS";
-    case BeatKind::kSong: return "DRUMS, BASS AND A LEAD THAT COME IN ONE AFTER THE OTHER";
+    case BeatKind::kHouse: return "FOUR ON THE FLOOR, A BASS BETWEEN THEM AND CHORDS THAT PUMP";
+    case BeatKind::kAcid: return "A LINE OF SIXTEENTHS THROUGH A FILTER THAT SINGS";
+    case BeatKind::kBreaks: return "BROKEN DRUMS WITH QUIET HITS IN BETWEEN, AND A DIRTY BASS";
+    case BeatKind::kJungle: return "FAST BREAKS OVER A SLOW, DEEP BASS";
+    case BeatKind::kHipHop: return "SLOW AND LATE, WITH SOFT KEYS AND A CRACKLE";
+    case BeatKind::kElectro: return "MACHINE DRUMS, SQUARE BASS AND AN ARPEGGIO";
+    case BeatKind::kSynthwave: return "OCTAVES IN THE BASS, WIDE CHORDS AND A LEAD WITH AN ECHO";
+    case BeatKind::kChipSong: return "PULSES, A TRIANGLE BASS AND NOISE, IN PARTS";
+    case BeatKind::kDrums: return "DRUMS ALONE. EACH HEX NUMBER IS A PATTERN OF 16 BITS";
     case BeatKind::kEuclid: return "HITS AS EVEN AS POSSIBLE: STEP*HITS%STEPS<HITS";
     case BeatKind::kAutomaton: return "A ROW OF CELLS THAT LIVE BY RULE 30, 150 OR 110 CHOOSES THE NOTES";
     case BeatKind::kChaos: return "X=R*X*(1-X) NEVER QUITE REPEATS, AND CHOOSES THE NOTES";
@@ -329,17 +622,90 @@ int lively_moments(const BeatFile& file, int swing) {
 
 bool is_lively(const BeatFile& file) { return lively_moments(file, 12) >= 4; }
 
+namespace {
+
+// How much a formula is like music, from what it does in its first minute: some rhythm, changes
+// from part to part, tones and not only noise, and neither silence nor one long hum.
+double charm(const BeatFile& file) {
+    std::string error;
+    const std::unique_ptr<Formula> formula = Formula::compile(file.code, file.settings.rate, error);
+    if (formula == nullptr) {
+        return -100.0;
+    }
+    constexpr int kParts = 10;
+    constexpr int kSlices = 16; // of a part, each about 1/16 second
+    constexpr int kLength = 128;
+    double left = 0.0;
+    double right = 0.0;
+    (void)formula->evaluate(0.0, left, right);
+    double beats = 0.0;
+    double harsh = 0.0;
+    double silent = 0.0;
+    std::array<std::array<double, 2>, kParts> parts{};
+    for (int part = 0; part < kParts; ++part) {
+        double before = 0.0;
+        double jumps = 0.0;
+        double all = 0.0;
+        for (int slice = 0; slice < kSlices; ++slice) {
+            const double start = std::floor(file.settings.rate * (part * 6.1 + slice / 16.0));
+            std::array<double, kLength> values{};
+            double middle = 0.0;
+            for (int i = 0; i < kLength; ++i) {
+                const bool good = formula->evaluate(start + i, left, right) && std::isfinite(left);
+                values[static_cast<std::size_t>(i)] = good ? static_cast<double>(static_cast<std::int64_t>(std::fmod(left, 256.0)) & 255) : 0.0;
+                middle += values[static_cast<std::size_t>(i)] / kLength;
+            }
+            double power = 0.0;
+            double edges = 0.0;
+            for (int i = 0; i < kLength; ++i) {
+                const double value = values[static_cast<std::size_t>(i)];
+                power += (value - middle) * (value - middle) / kLength;
+                edges += i > 0 ? std::pow(value - values[static_cast<std::size_t>(i - 1)], 2.0) / kLength : 0.0;
+            }
+            const double loud = std::sqrt(power);
+            silent += loud < 4.0 ? 1.0 : 0.0;
+            // 2 is white noise; a saw of some hundred Hz has about 0.2
+            const double bright = edges / (power + 20.0);
+            harsh += std::max(bright - 0.7, 0.0);
+            jumps += std::fabs(loud - before) / 40.0 + std::fabs(bright - parts[static_cast<std::size_t>(part)][1] / std::max(slice, 1)) * 0.4;
+            before = loud;
+            all += loud / kSlices;
+            parts[static_cast<std::size_t>(part)][1] += bright;
+        }
+        beats += std::min(jumps / kSlices, 0.6) / kParts;
+        parts[static_cast<std::size_t>(part)][0] = all;
+    }
+    double change = 0.0;
+    for (std::size_t part = 1; part < parts.size(); ++part) {
+        change += std::min(std::fabs(parts[part][0] - parts[part - 1u][0]) / 30.0 + std::fabs(parts[part][1] - parts[part - 1u][1]) / 8.0, 0.5) / kParts;
+    }
+    constexpr double kAll = kParts * kSlices;
+    return 2.0 * beats + 1.5 * change - 1.2 * harsh / kAll - 2.5 * std::max(silent / kAll - 0.2, 0.0);
+}
+
+} // namespace
+
 BeatFile make_beat(BeatKind kind, int seed) {
-    BeatFile file;
-    for (int turn = 0; turn < 24; ++turn) { // chance also makes silent ones
+    BeatFile best;
+    double most = -1000.0;
+    const int wanted = kind <= BeatKind::kDrums ? 1 : 6; // the formulas are mostly luck, so the best one of some
+    for (int turn = 0, good = 0; turn < 40 && good < wanted; ++turn) { // chance also makes silent ones
         Dice dice(static_cast<std::uint32_t>(seed) * 64u + static_cast<std::uint32_t>(kind) * 2053u + static_cast<std::uint32_t>(turn) * 7919u + 1u);
-        file = attempt(kind, dice);
-        if (is_lively(file)) {
-            return file;
+        BeatFile file = attempt(kind, dice);
+        if (!is_lively(file)) {
+            continue;
+        }
+        ++good;
+        const double now = wanted == 1 ? 0.0 : charm(file);
+        if (now > most) {
+            most = now;
+            best = std::move(file);
         }
     }
-    file.code = "t*(t>>8&t>>10)";
-    return file;
+    if (best.code.empty()) {
+        best.code = "t*(t>>8&t>>10)";
+    }
+    return best;
 }
 
 std::vector<BeatToken> beat_tokens(const std::string& code) {
@@ -604,7 +970,11 @@ std::string add_layer(const BeatFile& file, BeatLayer layer) {
     }
     const bool floats = file.settings.mode == BeatMode::kFloat;
     // Half a second, as a power of two where the formula could count with shifts.
-    const int beat = 1 << static_cast<int>(std::lround(std::log2(file.settings.rate * 0.512)));
+    // One of ours says how long a step is.
+    const std::size_t ours = file.code.find("t||(S=");
+    const std::size_t step = ours != std::string::npos ? std::strtoul(file.code.c_str() + ours + 6u, nullptr, 10) : 0u;
+    const int beat = step >= 200u && step <= 50000u ? static_cast<int>(4u * step)
+        : 1 << static_cast<int>(std::lround(std::log2(file.settings.rate * 0.512)));
     const std::string b = text(beat);
     const std::string old = floats ? "(" + file.code + "\n)*.75" : "((" + file.code + "\n)&255)*.75";
     const std::string part = [&]() -> std::string {
@@ -626,7 +996,10 @@ std::string add_layer(const BeatFile& file, BeatLayer layer) {
         made.code = floats ? "floor((" + file.code + "\n)*6)/6" : "(" + file.code + "\n)&224";
     } else if (layer == BeatLayer::kEcho) {
         const std::string far = text(beat * 3 / 4);
-        made.code = floats ? fill("f$=t=>($\n),f$(t)*.7+f$(t-$)*.35", "e", file.code, "e", "e", far)
+        const std::string line = "e" + text(static_cast<int>(file.code.size())); // each echo has its own
+        // One that remembers what was before cannot be asked for an earlier t.
+        made.code = step != 0u ? fill("t||($=[]),\n$[t%$]=($\n)*.8+($[t%$]||0)*.4", line, line, far, file.code, line, far)
+            : floats ? fill("f$=t=>($\n),f$(t)*.7+f$(t-$)*.35", "e", file.code, "e", "e", far)
                            : fill("f$=t=>($\n)&255,f$(t)*.6+f$(t-$)*.35", "e", file.code, "e", "e", far);
     } else {
         made.code = old + "+" + part;

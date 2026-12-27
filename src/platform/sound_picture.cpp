@@ -11,9 +11,27 @@ constexpr float kRate = 48000.0f;
 constexpr float kPi = 3.14159265358979f;
 constexpr float kSilence = -120.0f;
 
+// The turns of a circle in as many steps as the longest piece has
+constexpr std::size_t kMostSteps = 4096;
+const std::vector<std::complex<float>>& turns() {
+    static const std::vector<std::complex<float>> all = [] {
+        std::vector<std::complex<float>> made(kMostSteps);
+        for (std::size_t i = 0; i < kMostSteps; ++i) {
+            made[i] = std::polar(1.0f, -2.0f * kPi * static_cast<float>(i) / static_cast<float>(kMostSteps));
+        }
+        return made;
+    }();
+    return all;
+}
+
+std::complex<float> times(const std::complex<float>& a, const std::complex<float>& b) {
+    return {a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real()};
+}
+
 // In place; the number of values is a power of two.
 void transform(std::vector<std::complex<float>>& values) {
     const std::size_t count = values.size();
+    const auto& all = turns();
     for (std::size_t i = 1, j = 0; i < count; ++i) {
         std::size_t bit = count >> 1u;
         for (; (j & bit) != 0u; bit >>= 1u) {
@@ -25,19 +43,14 @@ void transform(std::vector<std::complex<float>>& values) {
         }
     }
     for (std::size_t size = 2; size <= count; size *= 2u) {
-        const float angle = -2.0f * kPi / static_cast<float>(size);
-        const std::complex<float> turn(std::cos(angle), std::sin(angle));
+        const std::size_t half = size / 2u;
+        const std::size_t stride = kMostSteps / size;
         for (std::size_t start = 0; start < count; start += size) {
-            std::complex<float> factor(1.0f, 0.0f);
-            for (std::size_t i = start; i < start + size / 2u; ++i) {
-                const std::complex<float> a = values[i];
-                const std::complex<float> b = values[i + size / 2u];
-                const std::complex<float> turned(b.real() * factor.real() - b.imag() * factor.imag(),
-                                                 b.real() * factor.imag() + b.imag() * factor.real());
-                values[i] = a + turned;
-                values[i + size / 2u] = a - turned;
-                factor = {factor.real() * turn.real() - factor.imag() * turn.imag(),
-                          factor.real() * turn.imag() + factor.imag() * turn.real()};
+            for (std::size_t i = 0; i < half; ++i) {
+                const std::complex<float> a = values[start + i];
+                const std::complex<float> turned = times(values[start + i + half], all[i * stride]);
+                values[start + i] = a + turned;
+                values[start + i + half] = a - turned;
             }
         }
     }
@@ -60,7 +73,10 @@ float loudest(const std::vector<float>& levels, std::size_t count, float from, f
 
 } // namespace
 
-SoundPicture::SoundPicture() : ring_(kRing, 0.0f), samples_(kLong, 0.0f) {}
+SoundPicture::SoundPicture() : ring_(kRing, 0.0f), samples_(kLong, 0.0f) {
+    static_assert(kLong <= kMostSteps);
+    (void)turns();
+}
 
 void SoundPicture::add(const std::vector<float>& stereo) {
     for (std::size_t i = 0; i + 1u < stereo.size(); i += 2u) {
@@ -73,17 +89,25 @@ float SoundPicture::frequency(float band) {
 }
 
 void SoundPicture::measure(const float* samples, std::size_t count, std::vector<float>& levels) {
-    std::vector<std::complex<float>> values(count);
-    for (std::size_t i = 0; i < count; ++i) { // fades in and out, against false tones
-        const float window =
-            0.5f - 0.5f * std::cos(2.0f * kPi * static_cast<float>(i) / static_cast<float>(count));
-        values[i] = {samples[i] * window, 0.0f};
+    // Two samples in each value: real ones need only half of the work.
+    const std::size_t half = count / 2u;
+    const std::size_t stride = kMostSteps / count;
+    const auto& all = turns();
+    std::vector<std::complex<float>>& values = work_;
+    values.resize(half);
+    const auto faded = [&](std::size_t i) { return samples[i] * (0.5f - 0.5f * all[i * stride].real()); }; // against false tones
+    for (std::size_t i = 0; i < half; ++i) {
+        values[i] = {faded(2u * i), faded(2u * i + 1u)};
     }
     transform(values);
-    levels.resize(count / 2u);
-    for (std::size_t i = 0; i < levels.size(); ++i) {
-        const float height = std::abs(values[i]) * 4.0f / static_cast<float>(count);
-        levels[i] = height > 1e-6f ? 20.0f * std::log10(height) : kSilence;
+    levels.resize(half);
+    const float scale = 4.0f / static_cast<float>(count);
+    for (std::size_t i = 0; i < half; ++i) {
+        const std::complex<float> a = values[i];
+        const std::complex<float> b = std::conj(values[(half - i) % half]);
+        const std::complex<float> odd = times(std::complex<float>(0.0f, -0.5f), a - b);
+        const float power = std::norm(0.5f * (a + b) + times(odd, all[i * stride])) * scale * scale;
+        levels[i] = power > 1e-12f ? 10.0f * std::log10(power) : kSilence;
     }
 }
 
@@ -110,6 +134,14 @@ void SoundPicture::look(std::size_t behind, float elapsed) {
         Band& band = bands_[i];
         band.level = std::max(now, band.level - kFall * elapsed);
         band.peak = std::max(band.level, band.peak - kPeakFall * elapsed);
+        loudest_[i] = std::max(loudest_[i], static_cast<std::uint8_t>(255.0f * now));
+    }
+    column_since_ += elapsed;
+    if (column_since_ >= kColumnTime) {
+        column_since_ = std::min(column_since_ - kColumnTime, kColumnTime);
+        columns_[column_at_] = loudest_;
+        column_at_ = (column_at_ + 1u) % kColumns;
+        loudest_ = {};
     }
 }
 

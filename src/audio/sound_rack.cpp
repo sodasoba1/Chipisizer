@@ -143,6 +143,9 @@ void SoundRack::process(std::vector<float>& stereo, const RackOptions& options) 
         }
         tone_knobs_ = {-1, -1, -1};
         hall_dull_ = {};
+        hall_first_.clear();
+        tube_ = {};
+        echo_left_ = 0u;
         echo_dull_ = {};
         loud_ = 0.0f;
     }
@@ -168,9 +171,10 @@ void SoundRack::process(std::vector<float>& stereo, const RackOptions& options) 
         if (const float drive = now(RackKnob::kDrive); drive > 0.002f) {
             const float into = 1.0f + 14.0f * drive * drive;
             const float out = (1.0f + 0.35f * drive) / std::pow(into, 0.62f);
-            for (float& each : sample) { // a little more on one side, as in a tube
-                const float bent = into * each + 0.18f * drive;
-                each = out * (std::tanh(bent) - std::tanh(0.18f * drive));
+            const float aside = 0.18f * drive; // a little more on one side, as in a tube
+            const float rest = std::tanh(aside);
+            for (std::size_t side = 0; side < 2u; ++side) {
+                sample[side] = tube_[side].next(sample[side], [&](float each) { return out * (std::tanh(into * each + aside) - rest); });
             }
         }
         if (const float crush = now(RackKnob::kCrush); crush > 0.002f) {
@@ -195,9 +199,8 @@ void SoundRack::process(std::vector<float>& stereo, const RackOptions& options) 
         const auto read = [&](float back, std::size_t side) {
             const auto whole = static_cast<std::size_t>(back);
             const float part = back - static_cast<float>(whole);
-            const float a = moving_[2u * ((moving_at_ + kMoving - whole) % kMoving) + side];
-            const float b = moving_[2u * ((moving_at_ + kMoving - whole - 1u) % kMoving) + side];
-            return a + part * (b - a);
+            const auto line = [&](std::size_t ago) { return moving_[2u * ((moving_at_ + kMoving - ago) % kMoving) + side]; };
+            return between_four(line(whole > 0u ? whole - 1u : 0u), line(whole), line(whole + 1u), line(whole + 2u), part);
         };
         const float wobble = now(RackKnob::kWobble);
         const float chorus = now(RackKnob::kChorus);
@@ -221,7 +224,10 @@ void SoundRack::process(std::vector<float>& stereo, const RackOptions& options) 
             sample[1] = middle - side;
         }
         const float echo = now(RackKnob::kEcho);
-        {
+        // Its line rests when the last echo is gone
+        echo_left_ = echo > 0.002f ? kEcho : echo_left_;
+        if (echo_left_ > 0u) {
+            --echo_left_;
             constexpr std::size_t kBack = 17000; // 0.35 seconds
             const std::size_t from = (echo_at_ + kEcho - kBack) % kEcho;
             for (std::size_t side = 0; side < 2u; ++side) {
@@ -239,7 +245,7 @@ void SoundRack::process(std::vector<float>& stereo, const RackOptions& options) 
                 out[line] = hall_dull_[line];
                 sum += out[line];
             }
-            const float in = 0.16f * (sample[0] + sample[1]);
+            const float in = hall_first_.next(0.16f * (sample[0] + sample[1]));
             const float again = 0.80f + 0.16f * hall;
             float wet[2] = {};
             for (std::size_t line = 0; line < 8u; ++line) {

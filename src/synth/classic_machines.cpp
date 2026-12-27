@@ -15,7 +15,7 @@ float wave_of(int wave, const Oscillator& oscillator, float step, float width = 
     switch (wave) {
     case 0: return oscillator.saw(step);
     case 1: return oscillator.pulse(step, width);
-    case 2: return 1.2f * oscillator.triangle();
+    case 2: return 1.2f * oscillator.triangle(step);
     default: return sine(oscillator.at);
     }
 }
@@ -69,7 +69,7 @@ private:
     static float morph(const Oscillator& oscillator, float step, float x) {
         if (x < 0.34f) {
             const float rest = x / 0.34f;
-            return (1.0f - rest) * 1.2f * oscillator.triangle() + rest * oscillator.saw(step);
+            return (1.0f - rest) * 1.2f * oscillator.triangle(step) + rest * oscillator.saw(step);
         }
         if (x < 0.67f) {
             const float rest = (x - 0.34f) / 0.33f;

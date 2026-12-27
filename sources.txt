@@ -34,6 +34,7 @@ audio/formula_natives.cpp
 audio/formula_parser.cpp
 audio/formula_pattern.cpp
 audio/formula_stack.cpp
+audio/loop_finder.cpp
 audio/lzma.cpp
 audio/more_formats.cpp
 audio/mp3.cpp

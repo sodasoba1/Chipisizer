@@ -30,6 +30,8 @@
 #include "audio/bytebeat.hpp"
 #include "audio/formula.hpp"
 #include "audio/formula_stack.hpp"
+#include "audio/effect_parts.hpp"
+#include "audio/loop_finder.hpp"
 #include "platform/banner.hpp"
 #include "platform/jukebox_player.hpp"
 #include "synth/module_import.hpp"
@@ -77,7 +79,7 @@ Loudness measure(const std::vector<float>& samples) {
 }
 
 void test_songs() {
-    check(demo_count() >= 5, "there are demo songs");
+    check(demo_count() == 16, "there are 16 demo songs");
     for (int number = 0; number < demo_count(); ++number) {
         const Song song = demo_song(number);
         Song again;
@@ -219,7 +221,7 @@ void test_pages() {
     player.set_made("BEATS", {"ONE"}, [](int) {
         return [] {
             std::string error;
-            return std::unique_ptr<recca::MusicStream>(recca::Bytebeat::create(recca::make_beat(recca::BeatKind::kSong, 7), error));
+            return std::unique_ptr<recca::MusicStream>(recca::Bytebeat::create(recca::make_beat(recca::BeatKind::kChipSong, 7), error));
         };
     });
     const recca::platform::JukeboxOptions options;
@@ -516,6 +518,28 @@ void test_play() {
     }
     check(hits == "x..x..x.", "three in eight: " + hits);
 
+    Toys dial; // two bars, from the first one on whenever it starts
+    std::vector<int> kicks;
+    int now = 0;
+    dial.hit = [&](int drum, bool) {
+        if (drum == 0) {
+            kicks.push_back(now);
+        }
+    };
+    for (Toys::Lane& lane : dial.lanes) {
+        lane.on = false;
+    }
+    dial.lanes[0] = {0, 1u | 1u << 5u | 1u << 31u, 1u, true};
+    dial.runs[static_cast<std::size_t>(Toy::kShapes)] = true;
+    for (now = 0; now < 64; ++now) {
+        for (int tick = 0; tick < kTicks; ++tick) {
+            dial.tick(now % kSteps, tick);
+        }
+    }
+    check(kicks == std::vector<int>{0, 5, 31, 32, 37, 63}, "a dial goes around in two bars");
+    Toys::turn(dial.lanes[0]);
+    check(dial.lanes[0].hits == (1u | 1u << 1u | 1u << 6u) && dial.lanes[0].accents == 2u, "a shape turns around the end");
+
     JoyPlayer joy(session);
     joy.set_on(true);
     session.arp.mode = Arpeggiator::Mode::kOff;
@@ -616,6 +640,83 @@ void test_sections() {
     check(!settings.patching && !settings_from_text(settings_to_text(settings)).patching, "patching is off at first");
     settings.patching = true;
     check(settings_from_text(settings_to_text(settings)).patching, "and is remembered");
+}
+
+// A track that changes between drums and notes keeps its rhythm, and gets its old steps back.
+void test_carry() {
+    const auto line = [](const Track& track) { // as in a file
+        Song song;
+        song.tracks[0].patterns = track.patterns;
+        return to_text(song);
+    };
+    const auto steps_of = [](const Pattern& steps) {
+        unsigned bits = 0;
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            bits |= steps[i].note != 0 || steps[i].hits != 0 ? 1u << i : 0u;
+        }
+        return bits;
+    };
+    for (int number = 0; number < demo_count(); ++number) {
+        for (int track = 0; track < kTracks; ++track) {
+            Song song = demo_song(number);
+            Track& now = song.tracks[static_cast<std::size_t>(track)];
+            const Track first = now;
+            const bool drums = is_drums(first.machine);
+            const std::string name = song.name + " " + std::to_string(track + 1);
+            for (const Machine same : {Machine::kDrums909, Machine::kDrums808, Machine::kMegaDrive, Machine::kFm1}) {
+                if (is_drums(same) == drums) {
+                    carry_steps(song, track, same, 9);
+                    now.set_machine(same);
+                }
+            }
+            check(line(now) == line(first), name + ": the same steps on a machine of its kind");
+            const Machine other = drums ? Machine::kMegaDrive : Machine::kDrums909;
+            carry_steps(song, track, other, 9);
+            now.set_machine(other);
+            bool rhythm = true;
+            bool kind = true;
+            for (std::size_t pattern = 0; pattern < now.patterns.size(); ++pattern) {
+                const unsigned before = steps_of(first.patterns[pattern]);
+                const unsigned after = steps_of(now.patterns[pattern]);
+                rhythm = rhythm && (drums ? before == after : (after & ~before) == 0u && (after != 0u) == (before != 0u));
+                for (const Step& step : now.patterns[pattern]) {
+                    kind = kind && (drums ? step.hits == 0 : step.note == 0);
+                }
+            }
+            check(rhythm && kind, name + ": the rhythm stays with a machine of another kind");
+            const Machine back = drums ? Machine::kDrums808 : Machine::kBassline;
+            carry_steps(song, track, back, 9);
+            now.set_machine(back);
+            check(line(now) == line(first), name + ": and the steps come back");
+        }
+    }
+    Song song = demo_song(0);
+    Track& drums = song.tracks[0];
+    const Pattern first = drums.patterns[0];
+    carry_steps(song, 0, Machine::kMegaDrive, 9);
+    drums.set_machine(Machine::kMegaDrive);
+    drums.patterns[0][4] = {}; // changed in between
+    drums.patterns[1] = {};
+    carry_steps(song, 0, Machine::kDrums909, 9);
+    check(drums.patterns[0][4].empty() && drums.patterns[0][0].hits == first[0].hits && steps_of(drums.patterns[1]) == 0u,
+          "what was wiped in between stays away");
+    Song held;
+    held.tracks[1].patterns[0][0].note = held.tracks[1].patterns[0][1].note = 40;
+    held.tracks[1].patterns[0][0].slide = true;
+    carry_steps(held, 1, Machine::kDrums909, 9);
+    held.tracks[1].set_machine(Machine::kDrums909);
+    check(steps_of(held.tracks[1].patterns[0]) == 1u, "a long note is one hit");
+    held.tracks[1].patterns[0] = {};
+    carry_steps(held, 1, Machine::kBassline, 9);
+    check(steps_of(held.tracks[1].patterns[0]) == 0u, "its end does not come back alone");
+    // The way that the pages take
+    Session session;
+    session.studio.set_song(demo_song(3));
+    session.track = 0;
+    Track sound = session.current();
+    sound.set_machine(Machine::kDrums909);
+    session.use_sound(sound);
+    check(steps_of(session.current().patterns[0]) != 0u && session.current().patterns[0][0].hits != 0u, "from a Mega Drive to a 909 with a beat");
 }
 
 // How loud a sine comes out of a filter, in dB.  next(sample) is the filter.
@@ -1269,6 +1370,105 @@ void test_beat_maker() {
     check(beat->can_seek() && beat->seek(10.0) == 10.0 && beat->t() == 80000.0, "a formula can go anywhere");
 }
 
+// Waves without false tones: what a saw has beside its own harmonics
+void test_waves() {
+    constexpr int kLength = 48000;
+    for (const float hertz : {441.7f, 2638.7f}) {
+        Oscillator wave;
+        std::vector<double> samples(kLength);
+        const float step = hertz / kRate;
+        for (double& sample : samples) {
+            (void)wave.move(step);
+            sample = static_cast<double>(wave.saw(step));
+        }
+        const auto power = [&](int k) {
+            std::complex<double> sum;
+            std::complex<double> turned = 1.0;
+            const std::complex<double> each = std::polar(1.0, -6.283185307179586 * k / kLength);
+            for (int i = 0; i < kLength; ++i) {
+                const double turn = 6.283185307179586 * i / kLength;
+                sum += (0.42 - 0.5 * std::cos(turn) + 0.08 * std::cos(2.0 * turn)) * samples[static_cast<std::size_t>(i)] * turned;
+                turned *= each;
+            }
+            return std::norm(sum);
+        };
+        const double own = power(static_cast<int>(std::lround(hertz)));
+        double wrong = 0.0;
+        for (int k = 200; k < 15000; k += 37) {
+            const double number = k / static_cast<double>(hertz);
+            wrong = std::fabs(number - std::round(number)) * static_cast<double>(hertz) < 8.0 ? wrong : std::max(wrong, power(k));
+        }
+        check(wrong < 1e-6 * own, "a saw of " + std::to_string(hertz) + " Hz has false tones: " + std::to_string(10.0 * std::log10(wrong / own)));
+    }
+    // Twice the rate and back changes nothing but the time
+    recca::TwiceAsFast twice;
+    float worst = 0.0f;
+    std::vector<float> in(400);
+    for (std::size_t i = 0; i < in.size(); ++i) {
+        in[i] = std::sin(0.4f * static_cast<float>(i));
+        const float out = twice.next(in[i], [](float x) { return x; });
+        worst = i > 60u ? std::max(worst, std::fabs(out - in[i - 15u])) : worst;
+    }
+    check(worst < 0.01f, "up and down again: " + std::to_string(worst));
+}
+
+// A tone of 1 kHz is loudest where it belongs, now and in the last column that is full
+void test_picture() {
+    recca::platform::SoundPicture picture;
+    std::vector<float> samples(1600);
+    for (int i = 0, t = 0; i < 40; ++i) {
+        for (std::size_t frame = 0; frame < 800u; ++frame, ++t) {
+            samples[2u * frame] = samples[2u * frame + 1u] = 0.25f * std::sin(6.2831853f * static_cast<float>(t % 48) / 48.0f);
+        }
+        picture.add(samples);
+        picture.look(0u, 1.0f / 60.0f);
+    }
+    std::size_t now = 0;
+    std::size_t lately = 0;
+    const auto& column = picture.column(recca::platform::SoundPicture::kColumns - 1u);
+    for (std::size_t band = 0; band < recca::platform::SoundPicture::kBands; ++band) {
+        now = picture.bands()[band].level > picture.bands()[now].level ? band : now;
+        lately = column[band] > column[lately] ? band : lately;
+    }
+    const float hertz = recca::platform::SoundPicture::frequency(static_cast<float>(now));
+    check(std::fabs(hertz - 1000.0f) < 70.0f && lately == now, "a tone in the pictures: " + std::to_string(hertz));
+    check(std::fabs(picture.bands()[now].level - (-12.04f + 72.0f) / 60.0f) < 0.02f, "as loud as it is: " + std::to_string(picture.bands()[now].level));
+}
+
+// Hears that a song goes around, and how long one round is
+void test_loop_finder() {
+    std::vector<float> part(1600);
+    for (const int number : {0, 3}) {
+        const Song song = demo_song(number);
+        const double length = static_cast<double>(song.order.size()) * kSteps * 15.0 / song.tempo;
+        for (const bool goes_on : {false, true}) {
+            Studio studio;
+            Song longer = song;
+            if (goes_on) { // never the same twice
+                const std::vector<std::uint8_t> known = song.order;
+                longer.order.clear();
+                std::uint32_t chance = 99;
+                for (int i = 0; i < 90; ++i) {
+                    chance = chance * 1664525u + 1013904223u;
+                    longer.order.push_back(known[(chance >> 16u) % known.size()]);
+                }
+            }
+            studio.set_song(longer);
+            studio.play_song();
+            recca::LoopFinder finder;
+            finder.begin();
+            double seconds = 0.0;
+            while (seconds < 4.0 * length && !finder.found()) {
+                studio.render(part.data(), 800u);
+                (void)finder.listen(part.data(), 800u);
+                seconds += 1.0 / 60.0;
+            }
+            check(goes_on ? !finder.found() : finder.found() && std::fabs(finder.round() - length) < 0.15 && seconds > 2.0 * length,
+                  song.name + (goes_on ? " goes on" : " goes around") + ": " + std::to_string(finder.round()) + " at " + std::to_string(seconds));
+        }
+    }
+}
+
 void test_playlists() {
     using namespace recca::platform;
     const auto top = std::filesystem::temp_directory_path() / "chipisizer_lists";
@@ -1312,14 +1512,23 @@ void test_playlists() {
     options.show = JukeboxShow::kAll;
     list.refresh(options);
     check(list.rows().size() == 3u, "all music as before"); // a folder and two files
-    // How long music without an end goes on
-    check(list.play_file(options, "1.js") && list.play_length(options, 0.0f) == 155.0f && list.play_length(options, 60.0f) == 60.0f, "the length");
-    options.chip_seconds = 0;
+    // Music that goes around: it ends when the player heard all of it, or after a long time
+    check(list.play_file(options, "1.js") && list.play_length(options, 0.0f) == 0.0f && list.play_length(options, 400.0f) == 400.0f, "the length");
+    list.advance(options, 500.0f, false, false);
+    check(list.current()->choice.file == "1.js" && list.gain(options) == 1.0f, "nothing cuts it off");
+    options.endless = true;
     list.advance(options, 4000.0f, false, false);
     check(list.play_length(options, 0.0f) == 0.0f && list.current()->choice.file == "1.js" && list.gain(options) == 1.0f, "no end");
-    options.chip_seconds = 60;
+    options.endless = false;
     list.advance(options, 1.0f, false, false);
-    check(list.current()->choice.file != "1.js", "or a short one");
+    check(list.current()->choice.file == "1.js" && list.gain(options) == 1.0f, "and it does not stop at once after that");
+    list.set_end(list.seconds());
+    check(list.play_length(options, 0.0f) == list.seconds() + 5.0f, "a length that was found");
+    list.advance(options, 2.5f, false, false);
+    check(std::fabs(list.gain(options) - 0.5f) < 0.01f, "fades out");
+    list.advance(options, 3.0f, false, false);
+    check(list.current()->choice.file != "1.js" && list.end() == 0.0f, "and the next one comes");
+    options.endless = true;
     PlayerSettings settings;
     settings.jukebox = options;
     settings.jukebox.show = JukeboxShow::kPlaylists;
@@ -1336,12 +1545,12 @@ void test_playlists() {
     settings.rack.everything = true;
     settings.stage.output = recca::OutputStage::kTelephone;
     const PlayerSettings again = settings_from_text(settings_to_text(settings));
-    check(again.jukebox.chip_seconds == 60 && again.jukebox.show == JukeboxShow::kPlaylists && again.player_size == 2 && again.player_pad && again.time_left
+    check(again.jukebox.endless && again.jukebox.show == JukeboxShow::kPlaylists && again.player_size == 2 && again.player_pad && again.time_left
               && again.channels.beat_sound == 1, "the new settings are remembered");
-    check(again.channels.sid_model == 2 && again.rack == settings.rack && again.stage.output == settings.stage.output, "and those of the page SOUND");
-    check(again.colors == settings.colors && again.own_back == 5 && again.face == 12, "and those of the page LOOK");
+    check(again.channels.sid_model == 2 && again.rack == settings.rack && again.stage.output == settings.stage.output, "and those of the page AMP");
+    check(again.colors == settings.colors && again.own_back == 5 && again.face == 12, "and those of the page THEME");
     check(again.channels.muted == 0u, "a channel that is off is on again next time");
-    check(settings_from_text("volume=5\n").jukebox.chip_seconds == 150, "old settings keep the old length");
+    check(!settings_from_text("volume=5\nchip_seconds=0\n").jukebox.endless, "old settings play to the end");
     const auto stream = std::make_unique<StudioStream>(demo_song(0));
     const double long_one = stream->length();
     std::vector<float> part(9600);
@@ -1826,9 +2035,13 @@ int main() {
     test_suite();
     test_chips();
     test_playlists();
+    test_loop_finder();
+    test_waves();
+    test_picture();
     test_beat_maker();
     test_import();
     test_songs();
+    test_carry();
     test_machines();
     test_rest();
     test_fm();

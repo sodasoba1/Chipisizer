@@ -6,7 +6,7 @@ A chiptune player, synthesizer, tracker and music toy box for the Nintendo Switc
 - **Make sounds** with 38 synths and drum machines, from a 303 to a C64.
 - **Build loops** by hand in eight layers.
 - **Write songs** in a step studio with a tracker, or turn a chiptune into one.
-- **Let toys play**: orbits, bouncing balls, Conway's Life, a strum harp and Euclidean drums.
+- **Let toys play**: orbits, bouncing balls, Conway's Life, a strum harp, Euclidean drums and drums as shapes on a dial.
 
 Everything works with touch and with a controller.
 
@@ -17,7 +17,7 @@ Everything works with touch and with a controller.
 | ![Player](screenshots/02-player.png)<br>Player | ![Large picture](screenshots/03-visualizer.png)<br>Large picture |
 | ![Synth](screenshots/04-synth.png)<br>Synth | ![Loop](screenshots/16-loop.png)<br>Loop |
 | ![Steps](screenshots/06-steps.png)<br>Steps | ![Tracker](screenshots/07-tracker.png)<br>Tracker |
-| ![Orbits](screenshots/11-orbits.png)<br>Orbits | ![Sound](screenshots/17-sound.png)<br>Sound |
+| ![Orbits](screenshots/11-orbits.png)<br>Orbits | ![Sound](screenshots/17-sound.png)<br>Amp |
 
 More in the [gallery](#gallery).
 
@@ -31,7 +31,7 @@ More in the [gallery](#gallery).
 6. [SYNTHS](#synths): [SYNTH](#synth), [KEYS](#keys), [LOOP](#loop), [FM-1](#fm-1)
 7. [REBIRTH](#rebirth): [STEPS](#steps), [TRACKER](#tracker), [PADS](#pads), [SONG](#song), [CHAOS](#chaos), [GUIDE](#guide)
 8. [TOYS](#toys)
-9. [OPTIONS](#options): [settings](#settings), [SOUND](#sound), [LOOK](#look)
+9. [OPTIONS](#options): [settings](#settings), [AMP](#amp), [THEME](#theme)
 10. [Import](#import)
 11. [All machines](#all-machines)
 12. [File formats](#file-formats)
@@ -46,14 +46,20 @@ More in the [gallery](#gallery).
 
 **Switch** (needs a console that runs homebrew):
 
-1. Download [`release/chipisizer.nro`](release/chipisizer.nro) (version 1.6.0) and copy it to `/switch/Chipisizer/` on the SD card.
+1. Download [`release/chipisizer.nro`](release/chipisizer.nro) (version 1.7.1) and copy it to `/switch/Chipisizer/` on the SD card.
 2. Put music into `/switch/Chipisizer/music/`. Folders inside it are fine.
 3. Start it from the homebrew menu. Open that menu by holding R while a game starts, so that Chipisizer gets all of the memory.
 
-[`release/SHA256SUMS.txt`](release/SHA256SUMS.txt) has the checksum: `sha256sum -c SHA256SUMS.txt` in that folder, or
-`Get-FileHash chipisizer.nro` on Windows.
+**Windows** (64-bit, Windows 10 version 1903 or newer):
 
-**PC:** see [Build it](#build-it), then
+1. Unpack [`release/Chipisizer-1.7.1-windows.zip`](release/Chipisizer-1.7.1-windows.zip) somewhere writable, not into Program Files. Settings and songs are saved there.
+2. Put music into the folder `music`, or drop a music folder on `chipisizer.exe`. PLAYER, page FILES reaches every drive.
+3. Start `chipisizer.exe`. It needs no other files. `README.txt` next to it lists the keys.
+
+[`release/SHA256SUMS.txt`](release/SHA256SUMS.txt) has the checksums: `sha256sum -c SHA256SUMS.txt` in that folder, or
+`Get-FileHash` with the name of the file on Windows.
+
+**Other PCs:** see [Build it](#build-it). The program takes
 
 ```
 chipisizer [music folder] [--fullscreen] [--log FILE]
@@ -65,7 +71,7 @@ Without a folder it uses `music` next to the program.
 
 - **Hear something:** PLAYER, choose a track, A. Without any files, open RANDOM BEATS.
 - **Make a loop:** SYNTHS, page LOOP. Choose a BEAT, press RECORD and play. Choose another layer and play on top.
-- **Make a song:** REBIRTH, page SONG. Choose one of the eight demos, or SURPRISE for a new one, and change it on STEPS.
+- **Make a song:** REBIRTH, page SONG. Choose one of the 16 demos, or SURPRISE for a new one, and change it on STEPS.
 - **Do nothing:** TOYS, choose ORBITS, RUN.
 
 ## How it is laid out
@@ -78,7 +84,7 @@ The menu has four sections, and below them PATCHING, OPTIONS and EXIT. Each sect
 | **SYNTHS** | SYNTH, KEYS, LOOP, FM-1 |
 | **REBIRTH** | STEPS, TRACKER, PADS, SONG, CHAOS, GUIDE |
 | **TOYS** | TOYS, CHAOS PAD |
-| **OPTIONS** | OPTIONS, SOUND, LOOK |
+| **OPTIONS** | OPTIONS, AMP, THEME |
 
 Normally each section plays alone: opening another one stops what the last one played, and the player pauses.
 
@@ -130,16 +136,20 @@ is shown.
 
 Plays all music in a folder and the folders inside it.
 
-**The player at the top**
+At the top is the player, below it an equalizer and a spectrogram, then the list on the left and the chaos pad on the right.
+
+**The player**
 
 | Part | |
 |---|---|
 | time | a tap switches between the time that went by and the time that is left |
 | bar | how far it is. Drag it to go somewhere else: works with MP3, OGG, FLAC, modules, PTCOP, YM, `.studio` songs and bytebeat. With a controller go up to it; left and right are five seconds |
 | before, play, next | |
-| button with lines | size of the player: small with a long list, normal, large with a picture and a short list. With the chaos pad on, the third size is a large pad |
-| button with a pad | a chaos pad next to the list |
+| button with lines | no pictures and a long list, normal, or large pictures. With the chaos pad on, the third size is a large pad |
+| button with a pad | the chaos pad next to the list, on at first |
 | button with corners | a picture on the whole screen |
+| left picture | the equalizer; a tap changes it to the wave, the title in large letters, or the diagram of a bytebeat |
+| right picture | the spectrogram: the last five seconds, low notes at the bottom |
 
 **Above the list**
 
@@ -160,7 +170,7 @@ Plays all music in a folder and the folders inside it.
 | GIVE IT ANOTHER NAME, REMOVE THIS PLAYLIST | for a playlist. The music stays, and the list becomes `.m3u.old` |
 | OPEN IN REBIRTH | its notes become steps, see [Import](#import) |
 | TURN ITS NUMBERS | the formula that plays, on the page BYTEBEAT |
-| PLAYER, CHAOS PAD, TIME, CHIP TUNES PLAY | the same settings as above and in OPTIONS |
+| PLAYER, CHAOS PAD, TIME, TRACKS PLAY | the same settings as above and in OPTIONS |
 | TEMPO OF THE PAD | for STUTTER, GATE and ECHO |
 
 **The large picture** has four views; left and right change them: a spectrum, the wave, the title as a banner of letters, and a diagram for bytebeat.
@@ -168,7 +178,9 @@ Bytebeat shows its formula below, which can be edited.
 
 **RANDOM BEATS** in the list are bytebeats made by chance, new ones each time.
 
-Music that has no end, as most chiptunes, goes on for 2:30, or as long as CHIP TUNES PLAY says.
+Every track plays to its full length. Where a file tells it (VGM, SPC and others), a tune that goes around ends after its second round. All others, such as NSF and SID,
+end when the player has heard all of it twice: it listens for that, so the total stands at `?:??` until then. A round has to be the same for at least 50 seconds, or 75 if it
+is shorter than 15. What never repeats itself ends after ten minutes. TRACKS PLAY: WITHOUT END turns this off.
 
 ### FILES
 
@@ -204,18 +216,28 @@ A bytebeat is music from one formula: `t` counts up, and each result is a sample
 
 | Kind | |
 |---|---|
+| HOUSE | four on the floor, a bass between them and chords that pump |
+| ACID | sixteenths through a filter that sings |
+| BREAKBEAT | broken drums with quiet hits in between, and a dirty bass |
+| JUNGLE | fast breaks over a slow, deep bass |
+| HIP HOP | slow and late, with soft keys and a crackle |
+| ELECTRO | machine drums, square bass and an arpeggio |
+| SYNTHWAVE | octaves in the bass, wide chords and a lead with an echo |
+| CHIP SONG | pulses, a triangle bass and noise, in parts |
+| DRUMS | drums alone, out of 16 bit patterns |
 | CLASSIC | short formulas of t, shifts and bits |
 | SIERPINSKI | `t & t>>n`, a triangle that is a chord |
 | MELODY | a tune in a scale over a bass |
 | CHIP ARPEGGIO | quick arpeggios and pulses |
 | CHORDS | four chords of saws |
-| DRUMS | kick, snare and hat from 16 bit patterns |
-| WHOLE SONG | drums, bass and a lead that come in one after the other |
 | EUCLID | hits as even as possible |
 | AUTOMATON | cells that live by rule 30, 150 or 110 choose the notes |
 | CHAOS THEORY | `x=r*x*(1-x)` chooses the notes |
 | FRACTAL | patterns in patterns out of XOR |
 | WILD | any formula at all |
+
+The first nine are whole beats with tempo, key, chords and parts of their own. Their formulas begin with lists that can be turned: S is the length of a step, K, N, G, H and O
+are the patterns of kick, snare, quiet snares and hats, B the bass (99 is a rest), R the roots of the chords. Of the other kinds the best one of several is taken.
 
 ## SYNTHS
 
@@ -315,7 +337,7 @@ A song has eight tracks with a machine each, up to 128 patterns of 16 steps, and
 | 1 to 16 | patterns; the letter before them shows the next 16 |
 | COPY, PASTE, CLEAR, RANDOM | for the steps of this track. RANDOM stays in the scale |
 | tracks at the left | choose one, ON and OFF |
-| name of the machine | a list of all machines |
+| name of the machine | a list of all machines. Another one plays the same steps. From drums to a synth a beat becomes notes with the same rhythm, and the other way around; back again, the old steps return |
 | SOUND, KEY, SCALE, OCT | |
 | DRAW | what a finger does: STEP, ACCENT or SLIDE |
 | LEN | fewer than 16 steps, so that the track drifts against the others |
@@ -363,7 +385,7 @@ Eleven drum pads and keys for two tracks. DRUMS and KEYS choose the tracks. RECO
 
 | | |
 |---|---|
-| list | eight demos and your own songs |
+| list | 16 demos and your own songs |
 | title | a tap gives it another name |
 | PLAY, SAVE, NEW, UNDO | |
 | SURPRISE | a whole song by chance |
@@ -373,7 +395,7 @@ Eleven drum pads and keys for two tracks. DRUMS and KEYS choose the tracks. RECO
 | ADD, REMOVE | where the mark is |
 | PART | the next 64 places of a long song |
 
-The demos: ACID PARK, CHIP CARNIVAL, SID SIDESHOW, MEGA COASTER, MOON HALL OF MIRRORS, GLASS ELEVATOR, RED SQUARE DISCO, MUSEUM AT NIGHT.
+The demos: ACID PARK, CHIP CARNIVAL, SID SIDESHOW, MEGA COASTER, MOON HALL OF MIRRORS, GLASS ELEVATOR, RED SQUARE DISCO, MUSEUM AT NIGHT, DRUM AND BASS DEPOT, LIQUID HORIZON (liquid drum and bass), GABBER GARAGE, TECHNO TURBINE, TRANCE TERMINAL, HARDCORE HANGAR, JUNGLE TELEGRAPH, HARDSTYLE HARBOR.
 
 ### CHAOS
 
@@ -405,7 +427,7 @@ show at the bottom of the other pages.
 
 ![Orbits](screenshots/11-orbits.png)
 
-Five things that make music, and one that makes letters. RUN starts one, and they can run together. All share TEMPO, KEY, SCALE and OCT; NOTES and DRUMS choose the
+Six things that make music, and one that makes letters. RUN starts one, and they can run together. All share TEMPO, KEY, SCALE and OCT; NOTES and DRUMS choose the
 machines that they play. A small chaos pad stands beside them.
 
 | Toy | |
@@ -415,7 +437,8 @@ machines that they play. A small chaos pad stands beside them.
 | BOUNCE | balls; every wall is a note. Tap to throw one. GRAVITY pulls them, and tilting the console rolls them |
 | ORBITS | six planets that sound when they pass the top. STEPS is how long each takes, NOTE what it plays |
 | EUCLID | four rings of drums, with HITS as even as they can be in STEPS, and TURNED |
-| BANNER | large letters out of characters in nine styles: BLOCKS, SHADOW, DOUBLE LINES, SMALL, SLANT, HASHES, DEEP, SHADES, BUBBLES. SAVE AS TEXT adds them to `banner.txt` |
+| SHAPES | four drums on a dial of two bars: the hits of each are the corners of a shape. The rows of steps below are the same hits: tap or paint them, X for a loud one. Tap the ring for a hit of the chosen drum, the middle to turn its shape. BEAT has six ready ones, MIX makes one up |
+| BANNER | large letters out of characters in ten styles: BLOCKS, SHADOW, DOUBLE LINES, SMALL, SLANT, HASHES, DEEP, SHADES, BUBBLES, FIGLET. SAVE AS TEXT adds them to `banner.txt` |
 
 **CHAOS PAD** is the same pad in large, with the 11 effects and PLAY NOTES.
 
@@ -423,6 +446,7 @@ machines that they play. A small chaos pad stands beside them.
 |---|---|
 | ![Harp](screenshots/21-toy-harp.png)<br>Harp | ![Grid of Life](screenshots/10-grid.png)<br>Grid of Life |
 | ![Bounce](screenshots/22-toy-bounce.png)<br>Bounce | ![Euclid](screenshots/23-toy-euclid.png)<br>Euclid |
+| ![Shapes](screenshots/33-toy-shapes.png)<br>Shapes | |
 | ![Banner](screenshots/24-toy-banner.png)<br>Banner | ![Chaos pad](screenshots/25-toy-chaospad.png)<br>Chaos pad |
 
 ## OPTIONS
@@ -432,14 +456,7 @@ machines that they play. A small chaos pad stands beside them.
 | | |
 |---|---|
 | VOLUME | |
-| COLORS | the theme, see [LOOK](#look) |
-| STEREO | for NSF, where the original is mono: OFF, SOFT, WIDE, CHIP PINS |
-| SOUND OUTPUT | see [SOUND](#sound) |
-| BASS BOOST, ROOM | more below 120 Hz, and an echo |
-| SMOOTH TRIANGLE, SOFT NOISE, REMOVE POPS | for NSF: no steps in the bass, less hiss, no clicks |
-| DENDY PULSES | for NSF: 25% and 50% pulses swapped, as in the Dendy and many clones |
-| BYTEBEAT SOUND | CLEAN, RAW, SOFT |
-| CHIP TUNES PLAY | how long music without an end goes on: 1 to 10 minutes, or without end |
+| TRACKS PLAY | THEIR FULL LENGTH, see [MUSIC](#music), or WITHOUT END |
 | MUSIC FOLDER | which one of the usual folders |
 | TILT AND SHAKE | OFF, BENDS THE PITCH, TURNS THE TONE, CHAOS PAD, SHAKER |
 | RUMBLE | OFF, KICK DRUM, EVERY BEAT |
@@ -448,11 +465,11 @@ machines that they play. A small chaos pad stands beside them.
 
 The top right shows how much of its time the sound needs, the most that it needed, and how often it dropped out.
 
-### SOUND
+### AMP
 
-![Sound](screenshots/17-sound.png)
+![Amp](screenshots/17-sound.png)
 
-**The way out:** what the sound passes after the chip. It works on all that you hear, not only on music of that machine.
+**As if it came from:** what the sound passes after the chip. It works on all that you hear, not only on music of that machine.
 
 | Output | |
 |---|---|
@@ -470,6 +487,8 @@ The top right shows how much of its time the sound needs, the most that it neede
 
 Those with frequencies use published values of the circuits and follow them within 1 dB up to 20 kHz.
 
+BASS BOOST adds more below 120 Hz, ROOM an echo.
+
 **The rack:** effects for the player alone, or FOR EVERYTHING.
 
 | Knob | |
@@ -483,18 +502,22 @@ Those with frequencies use published values of the circuits and follow them with
 | ECHO, HALL | |
 | PUNCH | quiet parts get louder |
 
-SOUND has ten presets: PLAIN, CLUB, HEADPHONES, CATHEDRAL, DUB, OLD CASSETTE, SLOWED, NIGHTCORE, DREAM, CRUNCH.
+Its SOUND has ten presets: PLAIN, CLUB, HEADPHONES, CATHEDRAL, DUB, OLD CASSETTE, SLOWED, NIGHTCORE, DREAM, CRUNCH.
 
 **The chips themselves**
 
 | | |
 |---|---|
 | SID | as the file says, or always the 6581 or the 8580 |
+| STEREO | for NSF, where the original is mono: OFF, SOFT, WIDE, CHIP PINS |
+| SMOOTH TRIANGLE, SOFT NOISE, NO POPS | for NSF: no steps in the bass, less hiss, no clicks |
+| DENDY PULSES | for NSF: 25% and 50% pulses swapped, as in the Dendy and many clones |
+| BYTEBEAT | CLEAN, RAW, SOFT |
 | 1 to 8 | channels off and on, X for one alone. For NSF, SID, GBS, SPC, AY and more. For VGM of the Mega Drive: the six FM channels, the samples and the SN76489; with other chips each button is a chip. All are on again at the next start |
 
-### LOOK
+### THEME
 
-![Look](screenshots/18-look.png)
+![Theme](screenshots/18-look.png)
 
 - **29 themes:** CHIPISIZER, RECCA, OCEAN, TOXIC, NEON, EMBER, MONO, FAMICOM, DOT MATRIX, BREADBOX, WORKBENCH, 16 BIT, PURPLE PADS, RUBBER KEYS, PHOSPHOR, AMBER TUBE,
   RED VISOR, VAPOR, SUNSET, AURORA, ACID, CANDY, GLACIER, ARCADE, ROSE GOLD, COFFEE, SUBMARINE, STEELWORKS, BRICKS.
@@ -694,6 +717,7 @@ On the Switch all of this is next to the NRO in `/switch/Chipisizer/`, on a PC n
 | | |
 |---|---|
 | PC | `cmake -B build && cmake --build build`, needs SDL2; libvorbis, FLAC and libmodplug are optional |
+| Windows | the PC build with MinGW-w64 and static libraries makes one `chipisizer.exe` without DLLs |
 | Tests | `ctest --test-dir build` |
 | Switch | `make -C switch`, needs devkitA64 with switch-sdl2, switch-libvorbis, switch-flac and switch-libmodplug |
 
@@ -727,7 +751,8 @@ New `.cpp` files go into `sources.txt`. Files in the namespace `recca` come from
 | ![Orbits](screenshots/11-orbits.png)<br>Orbits | ![Harp](screenshots/21-toy-harp.png)<br>Harp |
 | ![Bounce](screenshots/22-toy-bounce.png)<br>Bounce | ![Euclid](screenshots/23-toy-euclid.png)<br>Euclid |
 | ![Banner](screenshots/24-toy-banner.png)<br>Banner | ![Options](screenshots/13-options.png)<br>Options |
-| ![Sound](screenshots/17-sound.png)<br>Sound | ![Look](screenshots/18-look.png)<br>Look |
+| ![Sound](screenshots/17-sound.png)<br>Amp | ![Look](screenshots/18-look.png)<br>Theme |
+| ![Shapes](screenshots/33-toy-shapes.png)<br>Shapes | ![Chaos pad](screenshots/25-toy-chaospad.png)<br>Chaos pad |
 
 ## License and credits
 

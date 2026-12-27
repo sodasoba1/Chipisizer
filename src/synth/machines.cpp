@@ -115,6 +115,7 @@ public:
     }
 
     void render(float* stereo, std::size_t frames, const Knobs& knobs) override {
+        kick_long_ = later_ ? between(0.16f, 1.4f, part(knobs[1])) : between(0.25f, 3.6f, part(knobs[1]));
         for (std::size_t i = 0; i < frames; ++i) {
             const float white = noise_.next();
             float left = 0.0f;
@@ -165,6 +166,7 @@ private:
     std::array<Sound, kDrums> sounds_;
     Noise noise_;
     bool later_;
+    float kick_long_ = 1.0f; // seconds
 
     static float tone(float& at, float frequency) {
         at += frequency / kRate;
@@ -195,12 +197,11 @@ private:
             const float drive = 1.0f + 6.0f * part(knobs[3]);
             float y = 0.0f;
             if (later_) {
-                const float length = between(0.16f, 1.4f, part(knobs[1]));
                 const float pitch = 49.0f * tune
                     * (1.0f + (2.2f + 2.5f * punch) * down(t, 0.09f) + 3.0f * punch * down(t, 0.014f));
                 (void)tone(sound.at, pitch);
                 const float turned = sound.at + 0.25f - std::floor(sound.at + 0.25f);
-                y = 1.09f * soft(1.55f * (1.0f - 4.0f * std::fabs(turned - 0.5f))) * std::min(down(t, length) * 1.5f, 1.0f);
+                y = 1.09f * soft(1.55f * (1.0f - 4.0f * std::fabs(turned - 0.5f))) * std::min(down(t, kick_long_) * 1.5f, 1.0f);
                 sound.filter.next(white, 3500.0f, 0.1f);
                 y += punch * (0.5f * sound.filter.low * down(t, 0.012f)
                               + 0.55f * down(t, 0.004f));
@@ -208,11 +209,10 @@ private:
                 // A bridged T that rings: 1 M and 46 k with two capacitors of 15 nF give 49.4 Hz.  For the
                 // first 6 ms a transistor shorts most of the 46 k, which makes it 130 Hz, and while it is
                 // loud the last resistor leaks, so the note sighs down from 58 Hz.
-                const float length = between(0.25f, 3.6f, part(knobs[1]));
                 const float shorted = t < 0.005f ? 1.0f : down(t - 0.005f, 0.006f);
                 const float rests = 49.4f * (1.0f + 0.18f * down(t, 0.9f));
                 const float pitch = tune * (rests + (130.0f - rests) * shorted);
-                y = tone(sound.at, pitch) * down(t, length) * 1.12f + (t < 0.001f ? 0.45f * punch : 0.45f * punch * down(t - 0.001f, 0.003f));
+                y = tone(sound.at, pitch) * down(t, kick_long_) * 1.12f + (t < 0.001f ? 0.45f * punch : 0.45f * punch * down(t - 0.001f, 0.003f));
             }
             return 0.95f * soft(drive * y) / soft(drive * 0.95f) * std::min(t * 2500.0f, 1.0f);
         }
@@ -275,7 +275,7 @@ private:
                 sound.other += 800.0f / kRate;
                 sound.at -= std::floor(sound.at);
                 sound.other -= std::floor(sound.other);
-                const float two = (sound.at < 0.5f ? 0.5f : -0.5f) + (sound.other < 0.5f ? 0.5f : -0.5f);
+                const float two = 0.5f * (Oscillator{sound.at}.pulse(540.0f / kRate, 0.5f) + Oscillator{sound.other}.pulse(800.0f / kRate, 0.5f));
                 sound.filter.next(two, 2640.0f, 0.6f);
                 return 1.25f * sound.filter.band * (0.6f * down(t, 0.04f) + 0.4f * down(t, 0.45f));
             }
@@ -302,7 +302,7 @@ float wave_of(int wave, const Oscillator& oscillator, float step) {
     switch (wave) {
     case 0: return oscillator.saw(step);
     case 1: return oscillator.pulse(step, 0.5f);
-    case 2: return 1.2f * oscillator.triangle();
+    case 2: return 1.2f * oscillator.triangle(step);
     default: return oscillator.sine();
     }
 }

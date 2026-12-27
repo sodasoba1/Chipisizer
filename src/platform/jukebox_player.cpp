@@ -3,6 +3,7 @@
 #include "platform/paths.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
@@ -43,6 +44,7 @@ void JukeboxPlayer::close_file() {
 
 void JukeboxPlayer::start(const Jukebox::Track& track) {
     stream_ = nullptr;
+    finder_.begin();
     close_file();
     fade_.begin();
     if (track.game_track >= 0 && plan_) {
@@ -101,12 +103,28 @@ void JukeboxPlayer::render(std::vector<float>& samples, std::size_t frames,
             const auto range = std::minmax_element(samples.begin(), samples.end());
             silent_ = !opening_ && *range.second - *range.first < 0.002f;
         }
+        look_for_end(samples, options);
         const float gain = list_.gain(options);
         for (float& sample : samples) {
             sample *= gain;
         }
     }
     fade_.apply(samples);
+}
+
+// Music that goes around for ever ends where its file says, or when it was heard twice.
+void JukeboxPlayer::look_for_end(const std::vector<float>& samples, const JukeboxOptions& options) {
+    if (stream_ == nullptr || !list_.goes_around() || stream_->length() > 0.0) {
+        return;
+    }
+    if (options.endless || options.order == JukeboxOrder::kRepeatOne) {
+        list_.set_end(0.0f);
+        finder_.begin();
+    } else if (const auto told = static_cast<float>(stream_->full_length()); told > list_.seconds()) {
+        list_.set_end(told);
+    } else if (list_.end() <= 0.0f && finder_.listen(samples.data(), samples.size() / 2u)) {
+        list_.set_end(list_.seconds());
+    }
 }
 
 void JukeboxPlayer::advance(const JukeboxOptions& options, float seconds) {
@@ -118,9 +136,19 @@ void JukeboxPlayer::advance(const JukeboxOptions& options, float seconds) {
     }
 }
 
+bool JukeboxPlayer::knows_length(const JukeboxOptions& options) const {
+    return stream_ != nullptr && list_.current() != nullptr && list_.play_length(options, static_cast<float>(stream_->length())) > 0.0f;
+}
+
 float JukeboxPlayer::length(const JukeboxOptions& options) const {
-    return stream_ == nullptr || list_.current() == nullptr ? 0.0f
-        : list_.play_length(options, static_cast<float>(stream_->length()));
+    if (stream_ == nullptr || list_.current() == nullptr) {
+        return 0.0f;
+    }
+    if (knows_length(options) || !stream_->can_seek()) {
+        return list_.play_length(options, static_cast<float>(stream_->length()));
+    }
+    constexpr float kPiece = 60.0f;
+    return kPiece * (std::floor(list_.seconds() / kPiece) + 2.0f);
 }
 
 bool JukeboxPlayer::seek(float seconds) {
@@ -129,6 +157,8 @@ bool JukeboxPlayer::seek(float seconds) {
         return false;
     }
     list_.set_seconds(static_cast<float>(at));
+    list_.set_end(0.0f); // the music before does not count any more
+    finder_.begin();
     fade_.begin();
     return true;
 }

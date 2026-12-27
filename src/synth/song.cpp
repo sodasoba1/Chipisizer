@@ -581,6 +581,97 @@ Song::Song() {
     }
 }
 
+// --- From drums to notes and back ------------------------------------------------
+
+namespace {
+
+bool same_step(const Step& a, const Step& b) {
+    return a.note == b.note && a.accent == b.accent && a.slide == b.slide && a.hits == b.hits
+        && a.accents == b.accents && a.effect == b.effect && a.value == b.value;
+}
+
+// The lowest note that the other tracks have at the start of a pattern, or anywhere in it
+int root_of(const Song& song, int track, std::size_t pattern, int otherwise) {
+    int first = 0;
+    int any = 0;
+    for (int number = 0; number < kTracks; ++number) {
+        const Track& other = song.tracks[static_cast<std::size_t>(number)];
+        if (number == track || is_drums(other.machine)) {
+            continue;
+        }
+        const Pattern& steps = other.patterns[pattern];
+        for (std::size_t step = 0; step < steps.size(); ++step) {
+            const int note = steps[step].note;
+            any = note != 0 && (any == 0 || note < any) ? note : any;
+            first = step == 0 && note != 0 && (first == 0 || note < first) ? note : first;
+        }
+    }
+    return first != 0 ? first % 12 : any != 0 ? any % 12 : otherwise;
+}
+
+Step to_note(const Step& from, int low) {
+    // The drum that counts most, and how far above the root its note is.  All fit into the picture of the steps.
+    constexpr int kFirst[kDrums][2] = {{0, 0}, {1, 10}, {6, 10}, {5, 5}, {2, 3}, {3, 5}, {4, 7}, {8, 7}, {7, 7}, {10, 7}, {9, 7}};
+    Step to = from;
+    to.hits = to.accents = 0;
+    for (const auto& [drum, above] : kFirst) {
+        if ((from.hits >> drum & 1u) != 0u) {
+            to.note = static_cast<std::uint8_t>(low + above);
+            to.accent = (from.accents >> drum & 1u) != 0u;
+            break;
+        }
+    }
+    return to;
+}
+
+Step to_drum(const Step& from, bool held, int lowest, int highest) {
+    Step to = from;
+    to.note = 0;
+    to.accent = to.slide = false;
+    if (from.note != 0 && !held) { // low ones are kicks, high ones hats, those between are snares
+        const int part = highest - lowest < 5 ? 0 : 3 * (from.note - lowest) / (highest - lowest + 1);
+        to.hits = static_cast<std::uint16_t>(part == 0 ? 1u : part == 1 ? 2u : 0x80u);
+        to.accents = from.accent ? to.hits : std::uint16_t{0};
+    }
+    return to;
+}
+
+} // namespace
+
+void carry_steps(Song& song, int track, Machine to, int root) {
+    Track& what = song.tracks[static_cast<std::size_t>(track)];
+    const bool drums = is_drums(to);
+    if (is_drums(what.machine) == drums) {
+        return;
+    }
+    int lowest = 127;
+    int highest = 0;
+    for (const Pattern& steps : what.patterns) {
+        for (const Step& step : steps) {
+            lowest = step.note != 0 ? std::min<int>(lowest, step.note) : lowest;
+            highest = std::max<int>(highest, step.note);
+        }
+    }
+    const std::vector<Pattern> before(what.patterns.begin(), what.patterns.end());
+    const bool known = what.were.size() == before.size() && what.became.size() == before.size();
+    for (std::size_t pattern = 0; pattern < before.size(); ++pattern) {
+        const int low = low_note(to) + (drums ? 0 : root_of(song, track, pattern, root));
+        bool kept = false; // the step before is as it was
+        for (std::size_t i = 0; i < kSteps; ++i) {
+            const Step& now = before[pattern][i];
+            const Step* const last = i > 0u ? &before[pattern][i - 1u] : nullptr;
+            // A note that was held left nothing to see, so it comes back only with its start.
+            kept = known && same_step(now, what.became[pattern][i])
+                && (!now.empty() || what.were[pattern][i].empty() || kept);
+            what.patterns[pattern][i] = kept ? what.were[pattern][i]
+                : drums ? to_drum(now, last != nullptr && last->slide && last->note == now.note, lowest, highest)
+                        : to_note(now, low);
+        }
+    }
+    what.were = before;
+    what.became.assign(what.patterns.begin(), what.patterns.end());
+}
+
 const char* machine_name(Machine machine) { return info(machine).name; }
 const char* machine_about(Machine machine) { return info(machine).about; }
 

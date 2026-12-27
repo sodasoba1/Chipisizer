@@ -35,6 +35,7 @@
 #include "app/sounds_page.hpp"
 #include "app/studio_page.hpp"
 #include "app/toys_page.hpp"
+#include "platform/banner.hpp"
 #include "app/tracker_page.hpp"
 
 #include <SDL.h>
@@ -85,7 +86,7 @@ bool write_text(const std::string& path, const std::string& text) {
 // The menu and the pages, one section after the other.
 enum Tab { kHome, kJukebox, kFiles, kBeats, kSounds, kKeys, kLoop, kFm, kStudio, kTracker, kPads, kSong, kJam, kGuide, kToys, kChaos, kOptions, kOutput, kLook, kTabs };
 constexpr const char* kTabNames[kTabs] = {"MENU", "MUSIC", "FILES", "BYTEBEAT", "SYNTH", "KEYS", "LOOP", "FM-1", "STEPS", "TRACKER", "PADS", "SONG", "CHAOS", "GUIDE",
-                                          "TOYS", "CHAOS PAD", "OPTIONS", "SOUND", "LOOK"};
+                                          "TOYS", "CHAOS PAD", "OPTIONS", "AMP", "THEME"};
 // Each has a sound of its own, except for the menu and the options.
 enum Section { kPlayer, kSynths, kRebirth, kToyBox, kSetup, kMenu, kSections };
 constexpr const char* kSectionNames[kSections] = {"PLAYER", "SYNTHS", "REBIRTH", "TOYS", "OPTIONS", ""};
@@ -105,7 +106,7 @@ constexpr int kTabSpot = 150000; // + tab
 constexpr int kPadSpot = 160000;
 enum PadSpot { kPadBefore = kPadSpot + 1, kPadAfter, kPadHold };
 constexpr float kPadWidth = 244.0f;
-constexpr float kLargePadWidth = 408.0f; // the list is narrow then
+constexpr float kLargePadWidth = 332.0f; // the list is narrow then
 
 constexpr std::int64_t kController = -100; // fingers for the pages that are none
 constexpr std::int64_t kMouse = 1000000;
@@ -172,6 +173,7 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     CanvasRenderer canvases_;
+    std::vector<std::string> title_; // of the menu, in large letters
     Canvas canvas_;
     JukeboxPage page_;
     PlayerKeys keys_;
@@ -262,6 +264,7 @@ private:
     std::atomic<float> most_load_{0.0f};
     bool events_ = false; // since the last picture
     bool skipped_ = false;
+    float drawing_ = 0.0f; // seconds for a picture, averaged
     std::unique_ptr<synth::Helper> helper_;
     std::thread sound_;
     BackgroundWriter files_;
@@ -288,6 +291,12 @@ private:
     };
     std::shared_ptr<Import> import_;
 
+    // While somebody works on a bytebeat, no other one comes.
+    JukeboxOptions how_to_play() const {
+        JukeboxOptions now = settings_.jukebox;
+        now.endless = now.endless || tab_ == kBeats;
+        return now;
+    }
     Page* page() {
         Page* const pages[kTabs] = {&home_, menu_.is_open() ? &menu_ : nullptr, &browser_, &beats_, &sounds_, &play_, &loop_, &fm_, &studio_, &tracker_, &pads_, &song_, &jam_, &guide_,
                                      &toys_, &chaos_, &options_, &output_, &look_};
@@ -551,7 +560,7 @@ void PlayerApp::make_sound() {
         const Uint64 begin = SDL_GetPerformanceCounter();
         const double speed = recca::rack_speed(settings_.rack);
         speed_changer.render(samples, frames, speed, [this](std::vector<float>& into, std::size_t count) {
-            player_.render(into, count, settings_.jukebox, settings_.channels);
+            player_.render(into, count, how_to_play(), settings_.channels);
         });
         stage.process(samples, settings_.stage);
         if (!settings_.rack.everything) {
@@ -600,7 +609,7 @@ void PlayerApp::make_sound() {
         player_.picture().add(samples);
         audio_.push(samples, settings_.volume);
         if (!stays_) {
-            player_.advance(settings_.jukebox, static_cast<float>(static_cast<double>(frames) * speed) / 48000.0f);
+            player_.advance(how_to_play(), static_cast<float>(static_cast<double>(frames) * speed) / 48000.0f);
         }
     }
 }
@@ -1042,7 +1051,7 @@ MenuPage::Sheet PlayerApp::menu_sheet() {
             player_.list().refresh(settings_.jukebox);
             player_.list().point(Jukebox::Focus::kTracks);
         });
-        constexpr const char* kSizes[JukeboxPage::kSizes] = {"SMALL, A LONG LIST", "NORMAL", "LARGE, A SHORT LIST"};
+        constexpr const char* kSizes[JukeboxPage::kSizes] = {"SMALL, A LONG LIST", "NORMAL", "LARGE PICTURES"};
         add("PLAYER", settings_.player_pad && settings_.player_size == 2 ? "A LARGE CHAOS PAD" : kSizes[settings_.player_size], "", {}, [this](int by) {
             settings_.player_size = (settings_.player_size + by + JukeboxPage::kSizes) % JukeboxPage::kSizes;
         });
@@ -1061,8 +1070,8 @@ MenuPage::Sheet PlayerApp::menu_sheet() {
         }
     }
     add("TIME", settings_.time_left ? "THAT IS LEFT" : "THAT WENT BY", "A TAP ON THE TIME DOES THE SAME", {}, [this](int) { settings_.time_left = !settings_.time_left; });
-    add("CHIP TUNES PLAY", setting_value(settings_, SettingRow::kChipTime), setting_help(SettingRow::kChipTime), {},
-        [this](int by) { change_setting(settings_, SettingRow::kChipTime, by); });
+    add(setting_label(SettingRow::kTracksEnd), setting_value(settings_, SettingRow::kTracksEnd), setting_help(SettingRow::kTracksEnd), {},
+        [this](int by) { change_setting(settings_, SettingRow::kTracksEnd, by); });
     return sheet;
 }
 
@@ -1977,7 +1986,12 @@ void PlayerApp::draw_header(const Theme& theme) {
     const Jukebox& list = player_.list();
     float x = place.left;
     if (now_in == kMenu) {
-        x = canvas_.text(x, place.header, Font::kTitle, setup_.name, theme.main) + 14.0f;
+        if (title_.empty()) {
+            title_ = make_banner(setup_.name, kFigletStyle);
+        }
+        constexpr float kTitleHeight = 33.0f;
+        const Area title{x, place.header - kTitleHeight / 2.0f, 330.0f, kTitleHeight};
+        x = draw_banner(canvas_, theme.main, theme.second, title_, title, time_, true) + 14.0f;
     } else {
         const auto chip = [&](int tab, const std::string& name, bool now) {
             const float width = canvas_.text_width(Font::kSmall, name) + 18.0f;
@@ -2139,17 +2153,23 @@ void PlayerApp::run() {
         bool plays = false;
         {
             const std::lock_guard<std::recursive_mutex> guard(lock_);
-            player_.picture().look(audio_.waiting(), elapsed);
+            if (tab_ == kJukebox) { // the only page that shows it
+                player_.picture().look(audio_.waiting(), elapsed);
+            }
             plays = is_playing(kPlayer) || is_playing(kRebirth) || is_playing(kToyBox) || is_playing(kSynths);
             for (ChaosPage* const each : {&chaos_, &jam_}) {
                 const bool moves = pad_works() && each == &pad();
                 each->stick(moves ? stick_[0] : 0.0f, moves ? stick_[1] : 0.0f);
             }
-            // The sound waits while the page is laid out, so the instruments do that for every
-            // second picture only, unless something happens.
-            skipped_ = tab_ >= kBeats && tab_ != kOptions && !events_ && !skipped_;
+            // The sound waits while the page is laid out.  Where that takes long, the instruments do
+            // it for every second picture only, unless something happens.
+            constexpr float kLong = 0.003f;
+            skipped_ = drawing_ > kLong && tab_ >= kBeats && tab_ != kOptions && !events_ && !skipped_;
             if (!skipped_) {
+                const Uint64 begin = SDL_GetPerformanceCounter();
                 draw();
+                const float took = static_cast<float>(SDL_GetPerformanceCounter() - begin) / static_cast<float>(SDL_GetPerformanceFrequency());
+                drawing_ += 0.1f * (took - drawing_);
                 events_ = false;
             }
         }

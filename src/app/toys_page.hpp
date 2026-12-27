@@ -10,7 +10,7 @@
 
 namespace chipisizer {
 
-// A harp, cells that live, balls, planets, rings of drums, and large letters.
+// A harp, cells that live, balls, planets, rings and shapes of drums, and large letters.
 class ToysPage : public Page {
 public:
     // pad: drawn next to the toys
@@ -47,6 +47,7 @@ private:
     float time_ = 0.0f;
     std::string text_ = "CHIPISIZER";
     int style_ = 0;
+    int lane_ = 0; // of the shapes: the one that the dial changes
 
     std::vector<int> degrees() const; // of the chord
     void pluck(int string, bool accent);
@@ -55,6 +56,7 @@ private:
     void draw_bounce(Ui& ui, const Area& area);
     void draw_orbits(Ui& ui, const Area& area);
     void draw_euclid(Ui& ui, const Area& area);
+    void draw_shapes(Ui& ui, const Area& area);
     void draw_letters(Ui& ui, const Area& area);
 };
 

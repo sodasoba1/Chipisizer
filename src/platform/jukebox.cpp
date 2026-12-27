@@ -17,6 +17,7 @@ namespace {
 constexpr char kGameFolder[] = "'S OWN MUSIC";
 
 constexpr float kFadeSeconds = 5.0f;
+constexpr float kLongest = 600.0f;       // for music that never repeats itself
 constexpr float kSilenceSeconds = 3.0f;   // this much means that a song is over
 constexpr float kRestartSeconds = 3.0f;   // after this, back starts the same track again
 constexpr std::size_t kHistory = 100u;
@@ -652,7 +653,8 @@ void Jukebox::start(std::uint32_t id, int song) {
         current_.name = music_title(current_.choice.file);
     }
     paused_ = false;
-    seconds_ = silence_ = 0.0f;
+    seconds_ = silence_ = end_ = 0.0f;
+    patience_ = kLongest;
     ++starts_;
 }
 
@@ -846,6 +848,7 @@ void Jukebox::advance(const JukeboxOptions& options, float seconds, bool silent,
     const bool chip = has_no_end(current_.kind);
     seconds_ += seconds;
     silence_ = silent ? silence_ + seconds : 0.0f;
+    patience_ = options.endless ? seconds_ + kLongest : patience_; // counts from when it may end again
     if (over && seconds_ <= seconds) { // it did not even start
         if (++failures_ >= static_cast<int>(std::min(queue_.size(), kMostFailures)) || repeat) {
             stop();
@@ -854,8 +857,8 @@ void Jukebox::advance(const JukeboxOptions& options, float seconds, bool silent,
     } else if (!silent) {
         failures_ = 0;
     }
-    const bool ended = over || (chip && silence_ >= kSilenceSeconds)
-        || (chip && !repeat && options.chip_seconds > 0 && seconds_ >= static_cast<float>(options.chip_seconds) + kFadeSeconds);
+    const float fade = fade_at(options);
+    const bool ended = over || (chip && silence_ >= kSilenceSeconds) || (fade > 0.0f && seconds_ >= fade + kFadeSeconds);
     if (!ended) {
         return;
     }
@@ -866,20 +869,17 @@ void Jukebox::advance(const JukeboxOptions& options, float seconds, bool silent,
     }
 }
 
+float Jukebox::fade_at(const JukeboxOptions& options) const {
+    return !goes_around() || options.endless || options.order == JukeboxOrder::kRepeatOne ? 0.0f : end_ > 0.0f ? end_ : patience_;
+}
+
 float Jukebox::gain(const JukeboxOptions& options) const {
-    if (playing_ < 0 || options.order == JukeboxOrder::kRepeatOne || !has_no_end(current_.kind) || options.chip_seconds <= 0) {
-        return 1.0f;
-    }
-    return std::clamp((static_cast<float>(options.chip_seconds) + kFadeSeconds - seconds_) / kFadeSeconds, 0.0f, 1.0f);
+    const float fade = fade_at(options);
+    return fade <= 0.0f ? 1.0f : std::clamp((fade + kFadeSeconds - seconds_) / kFadeSeconds, 0.0f, 1.0f);
 }
 
 float Jukebox::play_length(const JukeboxOptions& options, float length) const {
-    if (playing_ < 0 || !has_no_end(current_.kind)) {
-        return length;
-    }
-    const float most = options.order == JukeboxOrder::kRepeatOne || options.chip_seconds <= 0
-        ? 0.0f : static_cast<float>(options.chip_seconds) + kFadeSeconds;
-    return length > 0.0f && (most <= 0.0f || length < most) ? length : most;
+    return length > 0.0f || !goes_around() ? length : fade_at(options) > 0.0f && end_ > 0.0f ? end_ + kFadeSeconds : 0.0f;
 }
 
 std::string Jukebox::show_name(JukeboxShow show) const {

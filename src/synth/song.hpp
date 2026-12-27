@@ -100,6 +100,9 @@ struct Track {
     bool mute = false;
     std::array<Move, kMoves> moves{};
     std::array<Pattern, kPatterns> patterns{};
+    // After a change between notes and drums: what the steps were, and what they became.  See carry_steps().
+    std::vector<Pattern> were;
+    std::vector<Pattern> became;
 
     // The knobs go where the machine has them at the start.
     void set_machine(Machine what);
@@ -120,6 +123,11 @@ struct Song {
 
     Song();
 };
+
+// Call it before a track gets another machine.  From drums to notes a beat becomes a riff with the same
+// rhythm, and notes become a beat; back again, all steps that nobody changed are what they were.
+// root: 0 is C, for patterns in which no other track has notes.
+void carry_steps(Song& song, int track, Machine to, int root);
 
 constexpr int kSlowest = 40;
 constexpr int kFastest = 250;
@@ -172,6 +180,7 @@ bool from_text(const std::string& text, Song& song);
 // Songs that come with the program.
 int demo_count();
 Song demo_song(int number);
+const std::string& demo_name(int number);
 
 } // namespace chipisizer::synth
 

@@ -46,12 +46,14 @@ private:
     Noise dice_;
 };
 
-enum class Toy { kHarp, kGrid, kBounce, kOrbits, kEuclid, kCount };
+enum class Toy { kHarp, kGrid, kBounce, kOrbits, kEuclid, kShapes, kCount };
 const char* toy_name(Toy toy);
 const char* toy_about(Toy toy);
 
 class Toys {
 public:
+    Toys() { use_beat(0); }
+
     // What the toys play on: a degree of the scale from the lowest one on, and drums
     std::function<void(int degree, bool accent, float steps)> play;
     std::function<void(int drum, bool accent)> hit;
@@ -106,10 +108,33 @@ public:
     static bool euclid(const Ring& ring, long step);
     long steps() const { return steps_; }
 
+    // Drums on a dial of two bars: the hits of each one are the corners of a shape
+    static constexpr int kLanes = 4;
+    static constexpr int kDial = 32;
+    struct Lane {
+        int drum;
+        std::uint32_t hits;    // a bit for each step
+        std::uint32_t accents; // of the hits
+        bool on;
+        int lit = -1;          // the step that sounded last
+        float light = 0.0f;
+    };
+    std::array<Lane, kLanes> lanes{};
+    static constexpr int kBeats = 6;
+    static const char* beat_name(int beat);
+    int beat() const { return beat_; }
+    void use_beat(int beat);
+    void mix_beat(std::uint32_t seed);
+    static void turn(Lane& lane); // one step later
+    float dial() const { return dial_; } // where the hand is, in steps; below 0 before the first
+
 private:
     int column_ = -1;
     long steps_ = -1;
     int bars_ = 0;
+    int beat_ = 0;
+    int dial_step_ = -1;
+    float dial_ = -1.0f;
 };
 
 } // namespace chipisizer::synth

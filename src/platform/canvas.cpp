@@ -1,6 +1,7 @@
 #include "platform/canvas.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace recca::platform {
@@ -10,28 +11,30 @@ std::uint8_t to_byte(float value) {
     return static_cast<std::uint8_t>(std::clamp(value, 0.0f, 255.0f) + 0.5f);
 }
 
-// Move a closed outline outward by distance pixels (inward if negative).
-std::vector<Point> moved_outline(const std::vector<Point>& outline, float distance) {
-    std::vector<Point> result;
+// Which way each point of a closed outline goes, so that all sides move outward by one pixel.
+// Boxes are drawn by the thousand, so nothing here makes a new list each time.
+void find_ways(const std::vector<Point>& outline, std::vector<Point>& ways) {
     const std::size_t count = outline.size();
-    result.reserve(count);
+    ways.resize(count);
     const auto normal = [](Point from, Point to) {
         const float x = to.x - from.x;
         const float y = to.y - from.y;
         const float length = std::max(std::sqrt(x * x + y * y), 0.0001f);
         return Point{y / length, -x / length}; // outward for clockwise outlines
     };
+    Point before = normal(outline[count - 1u], outline[0]);
     for (std::size_t i = 0; i < count; ++i) {
-        const Point before = normal(outline[(i + count - 1u) % count], outline[i]);
-        const Point after = normal(outline[i], outline[(i + 1u) % count]);
+        const Point after = normal(outline[i], outline[i + 1u < count ? i + 1u : 0u]);
         const float x = before.x + after.x;
         const float y = before.y + after.y;
         // Longer at a corner, so that both edges move by the same distance.
-        const float reach = distance * 2.0f / std::max(x * x + y * y, 0.5f);
-        result.push_back({outline[i].x + x * reach, outline[i].y + y * reach});
+        const float reach = 2.0f / std::max(x * x + y * y, 0.5f);
+        ways[i] = {x * reach, y * reach};
+        before = after;
     }
-    return result;
 }
+
+Point moved(Point point, Point way, float distance) { return {point.x + distance * way.x, point.y + distance * way.y}; }
 
 } // namespace
 
@@ -104,34 +107,43 @@ void Canvas::fill_outline(const std::vector<Point>& outline, const Paint& paint)
     const Color from = faded(paint.from);
     const Color to = faded(paint.to);
     const TextureArea solid = atlas_.solid();
+    const bool plain = from.r == to.r && from.g == to.g && from.b == to.b && from.a == to.a;
     const auto vertex = [&](Point point, bool edge) {
         const float amount =
-            high > low ? std::clamp((along(point) - low) / (high - low), 0.0f, 1.0f) : 0.0f;
-        Color color = mix(from, to, amount);
+            !plain && high > low ? std::clamp((along(point) - low) / (high - low), 0.0f, 1.0f) : 0.0f;
+        Color color = plain ? from : mix(from, to, amount);
         color.a = edge ? std::uint8_t{0} : color.a;
         return Vertex{point.x, point.y, color, solid.u0, solid.v0};
     };
-    const std::vector<Point> inner = moved_outline(outline, -0.5f);
-    const std::vector<Point> outer = moved_outline(outline, 0.5f);
-    for (std::size_t i = 2; i < inner.size(); ++i) {
-        vertices_.push_back(vertex(inner[0], false));
-        vertices_.push_back(vertex(inner[i - 1u], false));
-        vertices_.push_back(vertex(inner[i], false));
-    }
-    for (std::size_t i = 0; i < inner.size(); ++i) {
-        const std::size_t next = (i + 1u) % inner.size();
-        const Vertex corners[] = {vertex(inner[i], false), vertex(outer[i], true),
-                                  vertex(outer[next], true), vertex(inner[next], false)};
-        for (const int corner : {0, 1, 2, 0, 2, 3}) {
-            vertices_.push_back(corners[corner]);
+    find_ways(outline, ways_);
+    const std::size_t count = outline.size();
+    const std::size_t start = vertices_.size();
+    vertices_.resize(start + 3u * (count - 2u) + 6u * count);
+    Vertex* to_here = vertices_.data() + start;
+    const Vertex first = vertex(moved(outline[0], ways_[0], -0.5f), false);
+    const Vertex first_out = vertex(moved(outline[0], ways_[0], 0.5f), true);
+    Vertex in = first;
+    Vertex out = first_out;
+    for (std::size_t i = 1; i <= count; ++i) {
+        const Vertex next_in = i < count ? vertex(moved(outline[i], ways_[i], -0.5f), false) : first;
+        const Vertex next_out = i < count ? vertex(moved(outline[i], ways_[i], 0.5f), true) : first_out;
+        if (i > 1u && i < count) {
+            *to_here++ = first;
+            *to_here++ = in;
+            *to_here++ = next_in;
         }
+        for (const Vertex& corner : {in, out, next_out, in, next_out, next_in}) {
+            *to_here++ = corner;
+        }
+        in = next_in;
+        out = next_out;
     }
 }
 
 void Canvas::polygon(const std::vector<Point>& points, const Paint& paint) {
     const float scale = atlas_.scale();
-    std::vector<Point> outline;
-    outline.reserve(points.size());
+    std::vector<Point>& outline = outline_;
+    outline.clear();
     float turn = 0.0f;
     for (std::size_t i = 0; i < points.size(); ++i) {
         const Point& next = points[(i + 1u) % points.size()];
@@ -144,27 +156,37 @@ void Canvas::polygon(const std::vector<Point>& points, const Paint& paint) {
     fill_outline(outline, paint);
 }
 
-std::vector<Point> Canvas::rounded(const Area& area, float radius) const {
+const std::vector<Point>& Canvas::rounded(const Area& area, float radius) {
     const int steps = corner_steps_;
-    constexpr float kQuarter = 1.57079633f;
     const Area pixels = to_screen(area);
     const float r = std::min({radius * atlas_.scale(), pixels.width / 2.0f, pixels.height / 2.0f});
+    std::vector<Point>& outline = outline_;
+    outline.clear();
     if (r < 1.0f) {
-        return {{pixels.x, pixels.y}, {pixels.x + pixels.width, pixels.y},
-                {pixels.x + pixels.width, pixels.y + pixels.height},
-                {pixels.x, pixels.y + pixels.height}};
+        outline.push_back({pixels.x, pixels.y});
+        outline.push_back({pixels.x + pixels.width, pixels.y});
+        outline.push_back({pixels.x + pixels.width, pixels.y + pixels.height});
+        outline.push_back({pixels.x, pixels.y + pixels.height});
+        return outline;
     }
+    // A whole turn from the left on, for round corners; those that are cut use only the quarters.
+    static const std::array<Point, 4u * kRoundSteps + 1u> kTurn = [] {
+        std::array<Point, 4u * kRoundSteps + 1u> made{};
+        for (std::size_t i = 0; i < made.size(); ++i) {
+            const float angle = 1.57079633f * (2.0f + static_cast<float>(i) / kRoundSteps);
+            made[i] = {std::cos(angle), std::sin(angle)};
+        }
+        return made;
+    }();
+    const int stride = kRoundSteps / steps;
     const Point centers[] = {{pixels.x + r, pixels.y + r},
                              {pixels.x + pixels.width - r, pixels.y + r},
                              {pixels.x + pixels.width - r, pixels.y + pixels.height - r},
                              {pixels.x + r, pixels.y + pixels.height - r}};
-    std::vector<Point> outline;
     for (int corner = 0; corner < 4; ++corner) {
         for (int step = 0; step <= steps; ++step) {
-            const float angle = kQuarter * (static_cast<float>(corner) + 2.0f
-                                            + static_cast<float>(step) / static_cast<float>(steps));
-            const Point point{centers[corner].x + r * std::cos(angle),
-                              centers[corner].y + r * std::sin(angle)};
+            const Point way = kTurn[static_cast<std::size_t>(corner * kRoundSteps + step * stride)];
+            const Point point{centers[corner].x + r * way.x, centers[corner].y + r * way.y};
             // Two corners of a pill meet in one point.
             if (outline.empty() || std::fabs(outline.back().x - point.x)
                     + std::fabs(outline.back().y - point.y) > 0.01f) {
@@ -186,32 +208,38 @@ void Canvas::box(const Area& area, float radius, const Paint& paint) {
 }
 
 void Canvas::frame(const Area& area, float radius, float thickness, const Paint& paint) {
-    const std::vector<Point> outline = rounded(area, radius);
+    const std::vector<Point>& outline = rounded(area, radius);
     const float width = std::max(thickness * atlas_.scale(), 1.0f);
     const TextureArea solid = atlas_.solid();
     const Area pixels = to_screen(area);
+    const Color only = faded(paint.from);
+    const bool plain = paint.from.r == paint.to.r && paint.from.g == paint.to.g && paint.from.b == paint.to.b && paint.from.a == paint.to.a;
     const auto vertex = [&](Point point, bool edge) {
-        const float amount = paint.downward ? (point.y - pixels.y) / std::max(pixels.height, 1.0f)
+        const float amount = plain ? 0.0f : paint.downward ? (point.y - pixels.y) / std::max(pixels.height, 1.0f)
                                             : (point.x - pixels.x) / std::max(pixels.width, 1.0f);
-        Color color = faded(mix(paint.from, paint.to, std::clamp(amount, 0.0f, 1.0f)));
+        Color color = plain ? only : faded(mix(paint.from, paint.to, std::clamp(amount, 0.0f, 1.0f)));
         color.a = edge ? std::uint8_t{0} : color.a;
         return Vertex{point.x, point.y, color, solid.u0, solid.v0};
     };
-    const std::vector<Point> rings[] = {
-        moved_outline(outline, 0.5f), moved_outline(outline, -0.5f),
-        moved_outline(outline, 0.5f - width), moved_outline(outline, -0.5f - width)};
-    for (int ring = 0; ring < 3; ++ring) {
-        const bool outer_edge = ring == 0;
-        const bool inner_edge = ring == 2;
-        for (std::size_t i = 0; i < outline.size(); ++i) {
-            const std::size_t next = (i + 1u) % outline.size();
-            const Vertex corners[] = {vertex(rings[ring][i], outer_edge),
-                                      vertex(rings[ring][next], outer_edge),
-                                      vertex(rings[ring + 1][next], inner_edge),
-                                      vertex(rings[ring + 1][i], inner_edge)};
-            for (const int corner : {0, 1, 2, 0, 2, 3}) {
-                vertices_.push_back(corners[corner]);
+    find_ways(outline, ways_);
+    const std::size_t count = outline.size();
+    const float reach[] = {0.5f, -0.5f, 0.5f - width, -0.5f - width};
+    const std::size_t start = vertices_.size();
+    vertices_.resize(start + 18u * count);
+    Vertex* to_here = vertices_.data() + start;
+    for (std::size_t ring = 0; ring < 3u; ++ring) {
+        const auto pair = [&](std::size_t i) {
+            return std::array<Vertex, 2>{vertex(moved(outline[i], ways_[i], reach[ring]), ring == 0u),
+                                         vertex(moved(outline[i], ways_[i], reach[ring + 1u]), ring == 2u)};
+        };
+        const std::array<Vertex, 2> first = pair(0);
+        std::array<Vertex, 2> now = first;
+        for (std::size_t i = 1; i <= count; ++i) {
+            const std::array<Vertex, 2> next = i < count ? pair(i) : first;
+            for (const Vertex& corner : {now[0], next[0], next[1], now[0], next[1], now[1]}) {
+                *to_here++ = corner;
             }
+            now = next;
         }
     }
 }
@@ -219,7 +247,7 @@ void Canvas::frame(const Area& area, float radius, float thickness, const Paint&
 void Canvas::frame(const Area& area, float radius, float thickness, float step,
                    const FrameColor& color) {
     const float scale = atlas_.scale();
-    const std::vector<Point> corners = rounded(area, radius);
+    const std::vector<Point>& corners = rounded(area, radius);
     std::vector<Point> outline;
     std::vector<float> way; // from the start of the outline to each point
     std::vector<bool> between; // not at a corner
@@ -262,13 +290,13 @@ void Canvas::frame(const Area& area, float radius, float thickness, float step,
     }
     outline = std::move(needed);
     colors = std::move(needed_colors);
-    const std::vector<Point> rings[] = {
-        moved_outline(outline, 0.5f), moved_outline(outline, -0.5f),
-        moved_outline(outline, 0.5f - width), moved_outline(outline, -0.5f - width)};
+    find_ways(outline, ways_);
+    const float reach[] = {0.5f, -0.5f, 0.5f - width, -0.5f - width};
     const auto vertex = [&](int ring, std::size_t i) {
+        const Point place = moved(outline[i], ways_[i], reach[ring]);
         Color tint = colors[i];
         tint.a = ring == 0 || ring == 3 ? std::uint8_t{0} : tint.a;
-        return Vertex{rings[ring][i].x, rings[ring][i].y, tint, solid.u0, solid.v0};
+        return Vertex{place.x, place.y, tint, solid.u0, solid.v0};
     };
     for (int ring = 0; ring < 3; ++ring) {
         for (std::size_t i = 0; i < outline.size(); ++i) {
@@ -360,6 +388,11 @@ void Canvas::quad(const Area& area, Color color) {
     picture(pixels.x, pixels.y, pixels.width, pixels.height, atlas_.solid(), faded(color));
 }
 
+void Canvas::stroke(const Area& area, Color color) {
+    const float scale = atlas_.scale();
+    picture((area.x + offset_x_) * scale, (area.y + offset_y_) * scale, area.width * scale, area.height * scale, atlas_.solid(), faded(color));
+}
+
 float Canvas::text(float x, float middle_y, Font font, const std::string& value, Color color) {
     const float scale = atlas_.scale();
     const Color tint = faded(color);
@@ -401,15 +434,20 @@ std::string Canvas::fit(Font font, const std::string& value, float max_width,
         starts.push_back(position);
         (void)next_character(value, position);
     }
-    for (std::size_t dropped = 1; dropped < starts.size(); ++dropped) {
-        const std::string shorter = keep_end
-            ? kDots + value.substr(starts[dropped])
-            : value.substr(0, starts[starts.size() - dropped]) + kDots;
-        if (text_width(font, shorter) <= max_width) {
-            return shorter;
+    // Widths only add up, so the longest part that fits can be found from the end that stays.
+    const float room = (max_width - text_width(font, kDots)) * atlas_.scale();
+    const std::size_t count = starts.size();
+    float width = 0.0f;
+    std::size_t kept = 0;
+    while (kept + 1u < count) {
+        std::size_t position = starts[keep_end ? count - 1u - kept : kept];
+        width += atlas_.glyph(font, next_character(value, position)).advance;
+        if (width > room) {
+            break;
         }
+        ++kept;
     }
-    return std::string();
+    return kept == 0u ? std::string() : keep_end ? kDots + value.substr(starts[count - kept]) : value.substr(0, starts[kept]) + kDots;
 }
 
 float Canvas::logo_width(float height) const {

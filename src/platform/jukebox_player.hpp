@@ -3,6 +3,7 @@
 
 #include "audio/bytebeat.hpp"
 #include "audio/change_fade.hpp"
+#include "audio/loop_finder.hpp"
 #include "audio/music_stream.hpp"
 #include "platform/background_writer.hpp"
 #include "platform/jukebox.hpp"
@@ -45,7 +46,9 @@ public:
     void stop();
 
     // How long what plays goes on in all, in seconds; 0 if there is no end or it is not known.
+    // Where one can go to any place, it is at least a minute more than what was heard.
     float length(const JukeboxOptions& options) const;
+    bool knows_length(const JukeboxOptions& options) const;
     bool can_seek() const { return stream_ != nullptr && list_.current() != nullptr && stream_->can_seek(); }
     // False if this music cannot go to another place.
     bool seek(float seconds);
@@ -87,10 +90,12 @@ private:
     bool over_ = false;
     bool sounded_ = false;
     recca::ChangeFade fade_;
+    recca::LoopFinder finder_;
     SoundPicture picture_;
     BackgroundWriter loader_; // last, so that it finishes before the rest goes
 
     void close_file();
+    void look_for_end(const std::vector<float>& samples, const JukeboxOptions& options);
     void start(const Jukebox::Track& track);
 };
 

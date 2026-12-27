@@ -1,6 +1,7 @@
 #ifndef CHIPISIZER_SYNTH_STUDIO_HPP
 #define CHIPISIZER_SYNTH_STUDIO_HPP
 
+#include "audio/effect_parts.hpp"
 #include "audio/music_stream.hpp"
 #include "synth/dsp.hpp"
 #include "synth/helper.hpp"
@@ -112,6 +113,7 @@ private:
         std::array<std::vector<float>, 8> lines;
         std::array<std::size_t, 8> at{};
         std::array<float, 8> dull{};
+        recca::Diffuser<229, 83> first;
         Room();
         void next(float in, float& left, float& right);
     };

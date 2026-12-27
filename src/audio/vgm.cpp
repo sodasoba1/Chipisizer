@@ -106,6 +106,9 @@ public:
 
     // Only for those that do not go around for ever.
     double length() const override { return header_.repeat != 0u ? 0.0 : little(&header_.bytes[0x18], 4) / 44100.0; }
+    double full_length() const override {
+        return header_.repeat == 0u ? 0.0 : (static_cast<double>(little(&header_.bytes[0x18], 4)) + little(&header_.bytes[0x20], 4)) / 44100.0;
+    }
 
     void set_channel_options(const ChannelOptions& options) override {
         if (options.muted == muted_) {

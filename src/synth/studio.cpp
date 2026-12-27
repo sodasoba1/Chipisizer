@@ -18,6 +18,7 @@ Studio::Room::Room() {
 }
 
 void Studio::Room::next(float in, float& left, float& right) {
+    in = first.next(in);
     float values[8];
     float sum = 0.0f;
     for (std::size_t i = 0; i < 8u; ++i) {

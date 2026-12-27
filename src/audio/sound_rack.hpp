@@ -1,6 +1,8 @@
 #ifndef RECCA_AUDIO_SOUND_RACK_HPP
 #define RECCA_AUDIO_SOUND_RACK_HPP
 
+#include "audio/effect_parts.hpp"
+
 #include <array>
 #include <cstddef>
 #include <vector>
@@ -53,8 +55,11 @@ private:
     std::array<std::vector<float>, 8> hall_;
     std::array<std::size_t, 8> hall_at_{};
     std::array<float, 8> hall_dull_{};
+    Diffuser<347, 113> hall_first_;
+    std::array<TwiceAsFast, 2> tube_{};
     std::size_t moving_at_ = 0;
     std::size_t echo_at_ = 0;
+    std::size_t echo_left_ = 0; // frames until its line is silent
     std::array<float, 2> echo_dull_{};
     std::array<float, 2> held_{};
     float held_for_ = 0.0f;

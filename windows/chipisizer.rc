@@ -1,0 +1,29 @@
+#include <windows.h>
+
+1 ICON "chipisizer.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "chipisizer.manifest"
+
+1 VERSIONINFO
+FILEVERSION 1,7,1,0
+PRODUCTVERSION 1,7,1,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "sodasoba1"
+            VALUE "FileDescription", "Chipisizer"
+            VALUE "FileVersion", "1.7.1"
+            VALUE "LegalCopyright", "Copyright (C) 2026 sodasoba1, GPL-3.0"
+            VALUE "OriginalFilename", "chipisizer.exe"
+            VALUE "ProductName", "Chipisizer"
+            VALUE "ProductVersion", "1.7.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

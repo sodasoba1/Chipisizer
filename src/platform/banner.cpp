@@ -70,7 +70,7 @@ bool at(const Dots& dots, int row, int column) {
 } // namespace
 
 const char* banner_style_name(int style) {
-    constexpr const char* kNames[kBannerStyles] = {"BLOCKS", "SHADOW", "DOUBLE LINES", "SMALL", "SLANT", "HASHES", "DEEP", "SHADES", "BUBBLES"};
+    constexpr const char* kNames[kBannerStyles] = {"BLOCKS", "SHADOW", "DOUBLE LINES", "SMALL", "SLANT", "HASHES", "DEEP", "SHADES", "BUBBLES", "FIGLET"};
     return kNames[std::clamp(style, 0, kBannerStyles - 1)];
 }
 
@@ -139,6 +139,20 @@ std::vector<std::string> make_banner(const std::string& text, int style) {
             return Text(at(dots, row, column) ? kShades[row] : "  ");
         });
         break;
+    case kFigletStyle: { // solid, with a shadow in double lines to the right and below
+        const auto full = [&](int row, int column) { return column >= 0 && at(dots, row, column / 2); };
+        for (int row = 0; row <= kHigh; ++row) {
+            std::string line;
+            for (int column = 0; column <= 2 * width; ++column) {
+                const bool beside = full(row, column - 1);
+                const bool above = full(row - 1, column);
+                const bool both = full(row - 1, column - 1);
+                line += full(row, column) ? "█" : beside && above ? "╔" : beside ? (both ? "║" : "╗") : above ? (both ? "═" : "╚") : both ? "╝" : " ";
+            }
+            rows.push_back(line);
+        }
+        break;
+    }
     case 8: each_row(0, 0, [&](int row, int column) { return Text(at(dots, row, column) ? "()" : "  "); }); break;
     default: each_row(0, 0, [&](int row, int column) { return Text(at(dots, row, column) ? "██" : "  "); }); break;
     }
@@ -146,6 +160,10 @@ std::vector<std::string> make_banner(const std::string& text, int style) {
 }
 
 void draw_banner(Canvas& canvas, const Theme& theme, const std::vector<std::string>& rows, const Area& area, float time) {
+    (void)draw_banner(canvas, theme.main, theme.second, rows, area, time, false);
+}
+
+float draw_banner(Canvas& canvas, Color from, Color to, const std::vector<std::string>& rows, const Area& area, float time, bool at_left) {
     std::size_t columns = 0;
     for (const std::string& row : rows) {
         columns = std::max(columns, static_cast<std::size_t>(std::count_if(row.begin(), row.end(), [](char c) {
@@ -153,11 +171,11 @@ void draw_banner(Canvas& canvas, const Theme& theme, const std::vector<std::stri
         })));
     }
     if (columns == 0u || rows.empty()) {
-        return;
+        return area.x;
     }
     // A character is twice as high as wide.
     const float size = std::min(area.width / static_cast<float>(columns), area.height / (2.0f * static_cast<float>(rows.size())));
-    const float left = area.x + (area.width - size * static_cast<float>(columns)) / 2.0f;
+    const float left = area.x + (at_left ? 0.0f : (area.width - size * static_cast<float>(columns)) / 2.0f);
     const float top = area.y + (area.height - 2.0f * size * static_cast<float>(rows.size())) / 2.0f;
     for (std::size_t row = 0; row < rows.size(); ++row) {
         const std::string& line = rows[row];
@@ -174,15 +192,17 @@ void draw_banner(Canvas& canvas, const Theme& theme, const std::vector<std::stri
                 continue;
             }
             const float along = 0.5f + 0.5f * std::sin((x - left) * 0.02f + static_cast<float>(row) * 0.35f - time * 2.0f);
-            const Color color = mix(theme.main, theme.second, along);
+            const Color color = mix(from, to, along);
             const float middle_x = x + size / 2.0f;
             const float middle_y = y + size;
             const auto line_to = [&](float dx, float dy) { // double
                 const float thick = std::max(size * 0.14f, 0.5f);
                 for (const float side : {-0.16f, 0.16f}) {
-                    const float ox = dy != 0.0f ? side * size : 0.0f;
-                    const float oy = dx != 0.0f ? side * size : 0.0f;
-                    canvas.line({middle_x + ox, middle_y + oy}, {middle_x + ox + dx * size / 2.0f, middle_y + oy + dy * size}, thick, color);
+                    if (dx != 0.0f) {
+                        canvas.stroke({middle_x + (dx < 0.0f ? -size / 2.0f : 0.0f), middle_y + side * size - thick / 2.0f, size / 2.0f, thick}, color);
+                    } else {
+                        canvas.stroke({middle_x + side * size - thick / 2.0f, middle_y + (dy < 0.0f ? -size : 0.0f), thick, size}, color);
+                    }
                 }
             };
             if (c == "█" || c == "▓" || c == "▒" || c == "░") {
@@ -218,6 +238,7 @@ void draw_banner(Canvas& canvas, const Theme& theme, const std::vector<std::stri
             }
         }
     }
+    return left + size * static_cast<float>(columns);
 }
 
 } // namespace recca::platform

@@ -319,7 +319,7 @@ std::unique_ptr<MusicStream> open_module(const std::string& path, bool loop) {
     settings.mChannels = 2;
     settings.mBits = 16;
     settings.mFrequency = 48000;
-    settings.mResamplingMode = MODPLUG_RESAMPLE_SPLINE;
+    settings.mResamplingMode = MODPLUG_RESAMPLE_FIR;
     settings.mLoopCount = loop ? -1 : 0;
     ModPlug_SetSettings(&settings);
     ModPlugFile* const module = ModPlug_Load(data.data(), static_cast<int>(data.size()));

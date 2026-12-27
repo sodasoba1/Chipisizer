@@ -185,7 +185,7 @@ void SongPage::draw(Ui& ui, const Area& area) {
     for (int row = 0; row < shown_ && first_ + row < song_count(); ++row) {
         const int number = first_ + row;
         const bool own = number < demo_count();
-        const std::string name = own ? demo_song(number).name
+        const std::string name = own ? demo_name(number)
                                      : session_.files[static_cast<std::size_t>(number - demo_count())];
         const Area place{area.x + 4.0f, area.y + 4.0f + static_cast<float>(row) * kRow, half - 8.0f, kRow - 2.0f};
         const bool now = song.name == name;

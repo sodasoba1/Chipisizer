@@ -176,9 +176,8 @@ void FmPage::act(int id, Act act) {
     if (id == kPut) {
         now.remember();
         now.keys_off(now.track);
-        const bool drums = is_drums(now.current().machine);
+        carry_steps(now.song(), now.track, Machine::kFm1, now.root);
         now.current().set_machine(Machine::kFm1);
-        now.current().patterns = drums ? decltype(now.current().patterns){} : now.current().patterns;
         return;
     }
     if (!ready()) {

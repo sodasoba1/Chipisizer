@@ -22,6 +22,8 @@ public:
     virtual void set_channel_options(const ChannelOptions&) {}
     // In seconds; 0 if it is not known or there is no end.
     virtual double length() const { return 0.0; }
+    // For music that goes around for ever: when it has said everything twice, if the file tells.
+    virtual double full_length() const { return 0.0; }
     // To another place, in seconds.  Returns where it is then, which can be a little beside it,
     // or -1 if this music cannot do that now.
     virtual bool can_seek() const { return false; }

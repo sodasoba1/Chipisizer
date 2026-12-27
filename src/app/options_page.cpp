@@ -1,5 +1,7 @@
 #include "app/options_page.hpp"
 
+#include <algorithm>
+
 namespace chipisizer {
 
 using recca::platform::with_opacity;
@@ -38,9 +40,9 @@ std::string OptionsPage::help(int id) const {
 void OptionsPage::draw(Ui& ui, const Area& area) {
     constexpr int kAcross = 2;
     constexpr float kFoot = 18.0f; // who made it
-    constexpr int kRows = static_cast<int>(SettingRow::kCount);
+    constexpr int kRows = kOptionRows;
     const float width = area.width / kAcross;
-    const float height = (area.height - kFoot) / static_cast<float>((kRows + kAcross - 1) / kAcross);
+    const float height = std::min((area.height - kFoot) / static_cast<float>((kRows + kAcross - 1) / kAcross), 52.0f);
     for (int number = 0; number < kRows; ++number) {
         const auto row = static_cast<SettingRow>(number);
         const Area place{area.x + static_cast<float>(number % kAcross) * width,

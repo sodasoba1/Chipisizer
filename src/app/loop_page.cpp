@@ -268,11 +268,7 @@ void LoopPage::change(int id, int amount) {
     if (id >= kSynthSpot && id < kSynthSpot + kTracks) {
         const int layer = id - kSynthSpot;
         now.track = layer;
-        const bool drums = is_drums(now.current().machine);
         now.next_machine(layer, one);
-        if (is_drums(now.current().machine) != drums) { // its steps mean nothing there
-            now.current().patterns = {};
-        }
         return;
     }
     switch (id) {

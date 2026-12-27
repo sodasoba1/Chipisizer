@@ -17,8 +17,17 @@ constexpr float kButton = 15.0f; // radius
 constexpr float kButtonStep = 2.0f * kButton + 8.0f;
 constexpr float kRow = 18.5f;     // of the list
 
+constexpr float kStrip = 40.0f; // of the player, if there are pictures below it
+
+bool has_pictures(const PageLayout& page) { return page.player > kStrip + 30.0f; }
+
 Area player_area(const PageLayout& page) {
-    return {page.left, page.first_row - 2.0f, page.right - page.left, page.player};
+    return {page.left, page.first_row - 2.0f, page.right - page.left, has_pictures(page) ? kStrip : page.player};
+}
+
+Area pictures_area(const PageLayout& page) {
+    const float top = page.first_row - 2.0f + kStrip + 4.0f;
+    return {page.left, top, page.right - page.left, page.first_row + page.player - 2.0f - top};
 }
 
 float list_top(const PageLayout& page) {
@@ -31,8 +40,8 @@ std::string help(const Jukebox& jukebox) {
         return "LEFT AND RIGHT: 5 SECONDS   A: TIME LEFT";
     }
     if (jukebox.focus() == Jukebox::Focus::kButtons) {
-        return jukebox.button() == Jukebox::kSizeButton ? "A LARGE PLAYER OR A LONG LIST"
-            : jukebox.button() == Jukebox::kPadButton ? "A CHAOS PAD NEXT TO THE LIST"
+        return jukebox.button() == Jukebox::kSizeButton ? "SIZE OF THE PICTURES"
+            : jukebox.button() == Jukebox::kPadButton ? "CHAOS PAD ON OR OFF"
             : jukebox.button() == Jukebox::kViewButton ? "THE WHOLE SCREEN" : "";
     }
     if (jukebox.focus() != Jukebox::Focus::kTracks || jukebox.rows().empty()) {
@@ -69,6 +78,34 @@ void draw_spectrum(Canvas& canvas, const Theme& theme, const SoundPicture& pictu
         if (bands[i].peak > 0.0f) {
             canvas.box({x, bottom - bands[i].peak * space - 2.5f, step - 1.0f, 1.2f}, 0.0f,
                        with_opacity(theme.text, 0.7f));
+        }
+    }
+}
+
+// The last seconds from left to right, low notes at the bottom, as bright as they were loud.
+void draw_spectrogram(Canvas& canvas, const Theme& theme, const SoundPicture& picture, const Area& area) {
+    const float width = area.width / static_cast<float>(SoundPicture::kColumns);
+    const float height = area.height / static_cast<float>(SoundPicture::kBands);
+    std::array<Color, 17> colors{}; // from quiet to loud
+    for (std::size_t i = 0; i < colors.size(); ++i) {
+        const float level = static_cast<float>(i) / 16.0f;
+        const Color tint = level < 0.45f ? Color{theme.main} : level < 0.8f ? mix(theme.main, theme.second, (level - 0.45f) / 0.35f)
+                                                                 : mix(theme.second, kWhite, (level - 0.8f) / 0.2f);
+        colors[i] = with_opacity(tint, std::min(1.9f * level * level, 1.0f));
+    }
+    for (std::size_t place = 0; place < SoundPicture::kColumns; ++place) {
+        const SoundPicture::Column& column = picture.column(place);
+        for (std::size_t band = 0; band < column.size();) {
+            const std::size_t level = (column[band] + 8u) / 16u;
+            std::size_t end = band + 1u; // the same ones become one piece
+            while (end < column.size() && (column[end] + 8u) / 16u == level) {
+                ++end;
+            }
+            if (level > 0u) {
+                canvas.stroke({area.x + static_cast<float>(place) * width, area.y + area.height - static_cast<float>(end) * height,
+                               width, static_cast<float>(end - band) * height}, colors[level]);
+            }
+            band = end;
         }
     }
 }
@@ -363,12 +400,12 @@ void JukeboxPage::draw_footer(Canvas& canvas, const Theme& theme, const PageLayo
 }
 
 PageLayout JukeboxPage::with_size(PageLayout page, int size) {
-    page.player = size == 0 ? 35.0f : size == 1 ? 72.0f : 183.0f; // 11, 9 and 3 rows
+    page.player = size == 0 ? 35.0f : size == 1 ? 104.0f : 183.0f; // 11, 7 and 3 rows
     return page;
 }
 
 Area JukeboxPage::side_area(const PageLayout& page, float side) {
-    const float top = list_top(page);
+    const float top = page.first_row + page.player + 4.0f; // as high as the lines above the list
     return {page.right - side + 8.0f, top, side - 8.0f, page.footer - 14.0f - top};
 }
 
@@ -409,7 +446,8 @@ void JukeboxPage::draw_bar(Canvas& canvas, const Theme& theme, const Area& area,
     const float length = player.length(options);
     const float middle = area.y + area.height / 2.0f;
     const bool chosen = !view_open_ && jukebox.focus() == Jukebox::Focus::kSeek;
-    const std::string total = !plays ? "" : length > 0.0f ? minutes(length) : "NO END";
+    const std::string total = !plays ? "" : player.knows_length(options) ? minutes(length)
+        : options.endless || options.order == JukeboxOrder::kRepeatOne ? "NO END" : "?:??";
     const float width = area.width - (plays ? canvas.text_width(Font::kSmall, total) + 9.0f : 0.0f);
     const float part = slide_ >= 0.0f ? slide_ : length > 0.0f ? std::clamp(jukebox.seconds() / length, 0.0f, 1.0f) : 0.0f;
     canvas.text_right(area.x + area.width, middle, Font::kSmall, total, chosen ? theme.text : theme.dim);
@@ -434,50 +472,69 @@ void JukeboxPage::draw_bar(Canvas& canvas, const Theme& theme, const Area& area,
     canvas.spot({area.x, middle - 9.0f, width, 18.0f}, kBarSpot);
 }
 
+// How loud each part of the range is now, or another view of that, and what was heard lately
+void JukeboxPage::draw_pictures(Canvas& canvas, const Theme& theme, const Area& area, const JukeboxPlayer& player) const {
+    constexpr float kGap = 6.0f;
+    const float half = (area.width - kGap) / 2.0f;
+    for (const bool first : {true, false}) {
+        const Area picture{area.x + (first ? 0.0f : half + kGap), area.y, half, area.height};
+        const Area inside{picture.x + 5.0f, picture.y + 4.0f, picture.width - 10.0f, picture.height - 8.0f};
+        canvas.box(picture, 4.0f, with_opacity(Color{0, 0, 0}, 0.42f));
+        if (first && player.list().current() == nullptr) {
+            const std::string text = "PICK A TRACK";
+            (void)canvas.text(inside.x + (inside.width - canvas.text_width(Font::kBody, text)) / 2.0f, inside.y + inside.height / 2.0f, Font::kBody, text, theme.dim);
+        } else if (first) {
+            draw_picture(canvas, theme, player, inside);
+            canvas.spot(picture, kPictureSpot);
+        } else {
+            draw_spectrogram(canvas, theme, player.picture(), inside);
+        }
+    }
+}
+
 void JukeboxPage::draw_player(Canvas& canvas, const Theme& theme, const PageLayout& page, const JukeboxPlayer& player,
                               const JukeboxOptions& options) const {
     const Area area = player_area(page);
     const bool small = look_.size == 0;
     const bool large = look_.size == 2;
+    const bool pictures = has_pictures(page);
     const float buttons_left = page.right - static_cast<float>(Jukebox::kButtonCount) * kButtonStep - 2.0f;
     const Jukebox& jukebox = player.list();
     const Jukebox::Track* const current = jukebox.current();
     const bool sounds = current != nullptr && !jukebox.paused();
-    // The row with the time and the buttons
-    const float middle = small ? area.y + area.height / 2.0f : area.y + (large ? 23.0f : 28.0f);
+    // The row with the time, the bar and the buttons
+    const float middle = area.y + area.height / 2.0f;
 
     canvas.box(area, 6.0f, {with_opacity(theme.main, 0.35f), with_opacity(theme.main, 0.10f)});
     std::string big = std::to_string(jukebox.track_count());
     std::string below = jukebox.ready() ? "TRACKS" : "READING FILES";
     if (current != nullptr) {
         const float length = player.length(options);
-        big = look_.time_left && length > 0.0f ? "-" + minutes(std::max(length - jukebox.seconds(), 0.0f)) : minutes(jukebox.seconds());
+        big = look_.time_left && player.knows_length(options) ? "-" + minutes(std::max(length - jukebox.seconds(), 0.0f)) : minutes(jukebox.seconds());
         below = jukebox.paused() ? "PAUSED"
             : current->number.songs > 1 ? "SONG " + std::to_string(current->number.song) + " OF "
                   + std::to_string(current->number.songs)
             : jukebox.format();
     }
-    (void)canvas.text(area.x + 12.0f, middle - (small ? 6.0f : 7.0f), small ? Font::kBody : Font::kLarge, big, theme.text);
-    (void)canvas.text(area.x + 12.0f, middle + (small ? 7.0f : 11.0f), Font::kSmall, below, theme.dim);
+    (void)canvas.text(area.x + 12.0f, middle - (pictures ? 7.0f : 6.0f), pictures ? Font::kLarge : Font::kBody, big, theme.text);
+    (void)canvas.text(area.x + 12.0f, middle + (pictures ? 10.0f : 7.0f), Font::kSmall, below, theme.dim);
     canvas.spot({area.x, middle - 18.0f, 98.0f, 36.0f}, kTimeSpot);
 
-    const float picture_left = area.x + 104.0f;
-    const Area picture = large ? Area{area.x + 10.0f, area.y + 47.0f, area.width - 20.0f, area.height - 47.0f - 22.0f}
-        : Area{picture_left, area.y + (small ? 3.0f : 5.0f), buttons_left - 14.0f - picture_left, area.height - (small ? 18.0f : 25.0f)};
-    if (current != nullptr && large) {
-        canvas.box({picture.x - 4.0f, picture.y - 2.0f, picture.width + 8.0f, picture.height + 4.0f}, 5.0f, with_opacity(Color{0, 0, 0}, 0.35f));
-        canvas.spot(picture, kPictureSpot);
-        draw_picture(canvas, theme, player, picture);
-    } else if (current != nullptr) {
-        draw_spectrum(canvas, theme, player.picture(), picture);
+    const float bar_left = area.x + 104.0f;
+    const float bar_width = buttons_left - 14.0f - bar_left;
+    if (pictures) {
+        draw_bar(canvas, theme, {bar_left, middle - 6.0f, bar_width, 12.0f}, player, options);
+        draw_pictures(canvas, theme, pictures_area(page), player);
     } else {
-        const std::string text = "PICK A TRACK";
-        (void)canvas.text(picture.x + (picture.width - canvas.text_width(Font::kBody, text)) / 2.0f,
-                          picture.y + picture.height / 2.0f, Font::kBody, text, theme.dim);
+        const Area above{bar_left, area.y + 3.0f, bar_width, area.height - 18.0f};
+        if (current != nullptr) {
+            draw_spectrum(canvas, theme, player.picture(), above);
+        } else {
+            const std::string text = "PICK A TRACK";
+            (void)canvas.text(above.x + (above.width - canvas.text_width(Font::kBody, text)) / 2.0f, above.y + above.height / 2.0f, Font::kBody, text, theme.dim);
+        }
+        draw_bar(canvas, theme, {bar_left, area.y + area.height - 14.0f, bar_width, 12.0f}, player, options);
     }
-    draw_bar(canvas, theme, small ? Area{picture_left, area.y + area.height - 14.0f, picture.width, 12.0f}
-                                  : Area{area.x + 12.0f, area.y + area.height - 17.0f, area.width - 24.0f, 12.0f},
-             player, options);
 
     for (int button = 0; button < Jukebox::kButtonCount; ++button) {
         const float x = buttons_left + kButton + static_cast<float>(button) * kButtonStep;
@@ -537,15 +594,19 @@ void JukeboxPage::draw_list(Canvas& canvas, const Theme& theme, const PageLayout
     const Jukebox& jukebox = player.list();
     draw_player(canvas, theme, page, player, options);
     const float list_right = page.right - look_.side;
+    const float list_width = list_right - (look_.side > 0.0f ? 8.0f : 0.0f) - page.left;
 
     // Two in a row.
     const auto option = [&](Focus focus, const char* label, const std::string& text) {
         const int place = static_cast<int>(focus) - static_cast<int>(Focus::kShow);
         const float top = options_top + (place >= 2 ? kRow : 0.0f);
-        const float half = (page.right - page.left) / 2.0f;
+        const float half = list_width * (look_.side > 0.0f && look_.side < 300.0f ? 0.55f : 0.5f); // the names on the left are longer
         const float left = place % 2 == 0 ? page.left : page.left + half + 8.0f;
-        const float right = place % 2 == 0 ? page.left + half - 8.0f : page.right;
-        const std::string value = canvas.fit(Font::kBody, text, half - 110.0f, false);
+        const float right = place % 2 == 0 ? page.left + half - 8.0f : page.left + list_width;
+        const float whole = right - left - kValuePadding - 2.0f * kChevronSpace - 6.0f;
+        const bool narrow = look_.side > 300.0f; // beside a large pad the value says enough
+        const float space = narrow ? whole + 8.0f : whole - canvas.text_width(Font::kBody, label);
+        const std::string value = canvas.fit(Font::kBody, text, space, false);
         const float row_middle = top + (kRow - 1.0f) / 2.0f;
         const bool chosen = jukebox.focus() == focus;
         if (chosen) {
@@ -555,13 +616,13 @@ void JukeboxPage::draw_list(Canvas& canvas, const Theme& theme, const PageLayout
                                      - canvas.text_width(Font::kBody, value),
                          row_middle, -1.0f, kWhite);
         }
-        (void)canvas.text(left + 2.0f, row_middle, Font::kBody, label,
-                          chosen ? kWhite : theme.text);
-        canvas.text_right(right - kValuePadding - kChevronSpace, row_middle, Font::kBody,
-                          value, theme.second);
-        canvas.spot({left, top, half / 2.0f, kRow}, kChoiceSpot + 2 * static_cast<int>(focus));
-        canvas.spot({left + half / 2.0f, top, half / 2.0f, kRow},
-                    kChoiceSpot + 2 * static_cast<int>(focus) + 1);
+        if (!narrow) {
+            (void)canvas.text(left + 2.0f, row_middle, Font::kBody, label, chosen ? kWhite : theme.text);
+        }
+        canvas.text_right(right - kValuePadding - kChevronSpace, row_middle, Font::kBody, value, theme.second);
+        const float part = (right - left) / 2.0f;
+        canvas.spot({left, top, part, kRow}, kChoiceSpot + 2 * static_cast<int>(focus));
+        canvas.spot({left + part, top, part, kRow}, kChoiceSpot + 2 * static_cast<int>(focus) + 1);
     };
     option(Focus::kShow, "SHOW", jukebox.show_name(options.show));
     option(Focus::kView, "VIEW", jukebox_view_name(options.view));
@@ -570,7 +631,7 @@ void JukeboxPage::draw_list(Canvas& canvas, const Theme& theme, const PageLayout
         option(Focus::kFind, "FIND",
                jukebox.found_text().empty() ? "PRESS A" : jukebox.found_text());
     }
-    canvas.box({page.left, top_of_list - 4.0f, page.right - page.left, 1.0f}, 0.0f,
+    canvas.box({page.left, top_of_list - 4.0f, list_width, 1.0f}, 0.0f,
                with_opacity(theme.dim, 0.4f));
 
     const std::vector<Jukebox::Row>& rows = jukebox.rows();

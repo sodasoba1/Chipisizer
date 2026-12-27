@@ -6,6 +6,7 @@
 #include <array>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace chipisizer {
 
@@ -14,7 +15,7 @@ class HomePage : public Page {
 public:
     static constexpr int kCards = 4;
 
-    explicit HomePage(Session& session) : Page(session) {}
+    explicit HomePage(Session& session);
 
     void draw(Ui& ui, const Area& area) override;
     void act(int id, Act act) override;
@@ -26,6 +27,9 @@ public:
     std::function<void(int card)> on_open; // kCards for the options
     std::function<void()> on_patching;
     std::function<void()> on_exit;
+
+private:
+    std::array<std::vector<std::string>, kCards> titles_; // in large letters
 };
 
 } // namespace chipisizer

@@ -138,12 +138,9 @@ void StudioPage::act(int id, Act act) {
     }
     if (id >= kChoiceSpot && id < kChoiceSpot + static_cast<int>(Machine::kCount)) {
         now.remember();
-        const bool drums = is_drums(now.current().machine);
         const auto machine = static_cast<Machine>(id - kChoiceSpot);
+        carry_steps(now.song(), now.track, machine, now.root);
         now.current().set_machine(machine);
-        if (drums != is_drums(machine)) { // its patterns mean nothing there
-            now.current().patterns = {};
-        }
         apply_preset(now.current(), 0);
         lowest_[static_cast<std::size_t>(now.track)] = -1;
         choosing_ = false;

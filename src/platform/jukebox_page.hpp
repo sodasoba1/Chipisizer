@@ -46,9 +46,10 @@ public:
         std::string error; // of the formula as it is now
     };
 
-    // How the list is drawn
+    // How the list is drawn.  The player is a strip with the time, the bar and the buttons.  Below it are
+    // two pictures of the sound, then what the list shows and the list, and a pad beside them.
     struct Look {
-        int size = 1;           // of the player: small, with a longer list; normal; large
+        int size = 1;           // no pictures and a longer list; normal; large pictures
         bool time_left = false; // instead of the time that went by
         float side = 0.0f;      // kept free at the right of the list
     };
@@ -96,6 +97,7 @@ private:
                    const JukeboxOptions& options) const;
     void draw_player(Canvas& canvas, const Theme& theme, const PageLayout& page, const JukeboxPlayer& player,
                      const JukeboxOptions& options) const;
+    void draw_pictures(Canvas& canvas, const Theme& theme, const Area& area, const JukeboxPlayer& player) const;
     void draw_picture(Canvas& canvas, const Theme& theme, const JukeboxPlayer& player, const Area& inside) const;
     void draw_bar(Canvas& canvas, const Theme& theme, const Area& area, const JukeboxPlayer& player,
                   const JukeboxOptions& options) const;

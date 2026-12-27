@@ -30,7 +30,7 @@ struct PlayerSettings {
     int rumble = 0; // see kRumbles
     int player_size = 1; // see JukeboxPage::Look
     bool time_left = false;
-    bool player_pad = false; // the chaos pad next to the list
+    bool player_pad = true; // the chaos pad next to the list
     bool patching = false; // the sections play together, and the chaos pad bends all of them
 };
 
@@ -38,9 +38,11 @@ enum MotionUse { kMotionOff, kMotionPitch, kMotionTone, kMotionChaos, kMotionSha
 enum RumbleUse { kRumbleOff, kRumbleKick, kRumbleBeat, kRumbleCount };
 
 enum class SettingRow {
-    kVolume, kColors, kStereo, kOutput, kBass, kRoom, kSmoothTriangle, kSoftNoise, kNoPops,
-    kDendy, kBeatSound, kChipTime, kFolder, kMotion, kRumble, kPatching, kQuit, kCount
+    kVolume, kTracksEnd, kFolder, kMotion, kRumble, kPatching, kQuit, // on the page OPTIONS
+    kStereo, kBass, kRoom, kSmoothTriangle, kSoftNoise, kNoPops, kDendy, kBeatSound, // on the page AMP
+    kCount
 };
+constexpr int kOptionRows = static_cast<int>(SettingRow::kQuit) + 1;
 const char* setting_label(SettingRow row);
 const char* setting_help(SettingRow row);
 std::string setting_value(const PlayerSettings& settings, SettingRow row); // empty for none

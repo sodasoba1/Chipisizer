@@ -22,7 +22,7 @@ DATA        :=
 INCLUDES    := $(PORT) .
 APP_TITLE   := Chipisizer
 APP_AUTHOR  := sodasoba1
-APP_VERSION := 1.6.0
+APP_VERSION := 1.7.1
 ICON        := icon.jpg
 
 #---------------------------------------------------------------------------------

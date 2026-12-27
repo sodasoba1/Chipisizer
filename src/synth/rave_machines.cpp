@@ -396,7 +396,7 @@ public:
             const float second = std::min(note_frequency(pitch_ + bend_ + detune) / kRate, 0.4f);
             (void)a_.move(step);
             (void)b_.move(second);
-            const float one = knobs[0] == 0 ? 1.2f * a_.triangle() : knobs[0] == 1 ? a_.saw(step) : knobs[0] == 2 ? a_.pulse(step, 0.3f) : noise_.next();
+            const float one = knobs[0] == 0 ? 1.2f * a_.triangle(step) : knobs[0] == 1 ? a_.saw(step) : knobs[0] == 2 ? a_.pulse(step, 0.3f) : noise_.next();
             const float two = knobs[1] == 0 ? b_.saw(second) : knobs[1] == 1 ? b_.pulse(second, 0.5f)
                                                                             : 1.2f * (a_.at < 0.5f ? 1.0f : -1.0f) * b_.pulse(second, 0.5f);
             const float now = open_.next(times.rise, times.fall_a, 0.5f * times.level, times.fall_b);
@@ -623,7 +623,7 @@ private:
 
     static float wave(int kind, const Oscillator& oscillator, float step) {
         switch (kind) {
-        case 0: return 1.2f * oscillator.triangle();
+        case 0: return 1.2f * oscillator.triangle(step);
         case 1: return oscillator.saw(step);
         case 2: return oscillator.pulse(step, 0.5f);
         case 3: return oscillator.pulse(step, 0.2f);
@@ -649,10 +649,10 @@ public:
                 held_ = noise_.next();
             }
             // One wave, a random step, or the envelope again and again
-            const float turned = knobs[8] == 0 ? slow_.triangle() : knobs[8] == 1 ? (slow_.at < 0.5f ? 1.0f : -1.0f)
+            const float turned = knobs[8] == 0 ? slow_.triangle(0.0f) : knobs[8] == 1 ? (slow_.at < 0.5f ? 1.0f : -1.0f)
                 : knobs[8] == 2 ? held_ : 2.0f * down(slow_.at, 0.8f) - 0.6f;
             smooth_ += 0.02f * (turned - smooth_);
-            const float x = 1.5f * ((1.0f - shape) * 1.2f * tone_.triangle() + shape * tone_.saw(step) + part(knobs[1]) * tone_.pulse(step, 0.5f))
+            const float x = 1.5f * ((1.0f - shape) * 1.2f * tone_.triangle(step) + shape * tone_.saw(step) + part(knobs[1]) * tone_.pulse(step, 0.5f))
                 + 0.9f * part(knobs[2]) * noise_.next();
             const float now = open_.next(times.rise, times.fall_a, 0.4f, times.fall_b);
             const float loud = loud_.next(times.rise, times.fall_a, times.level, times.fall_b);

@@ -74,7 +74,7 @@ private:
 
     static float wave(int kind, const Oscillator& oscillator, float step) {
         switch (kind) {
-        case 0: return 1.2f * oscillator.triangle();
+        case 0: return 1.2f * oscillator.triangle(step);
         case 1: return oscillator.saw(step);
         case 2: return oscillator.pulse(step, 0.5f);
         case 3: return oscillator.pulse(step, 0.25f);

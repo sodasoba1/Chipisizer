@@ -216,13 +216,15 @@ void FilesPage::draw(Ui& ui, const Area& area) {
     ui.button({area.x, area.y, 56.0f, kBar}, kUp, "UP", false);
     ui.button({area.x + 60.0f, area.y, 64.0f, kBar}, kHome, "MUSIC", false);
     float x = area.x + 128.0f;
-    for (std::size_t number = 0; number < roots_.size(); ++number) {
-        const bool card = roots_[number] == "sdmc:/";
-        ui.button({x, area.y, 64.0f, kBar}, kRootSpot + static_cast<int>(number), card ? "SD CARD" : roots_[number], false);
-        x += 68.0f;
-    }
     constexpr float kUseWidth = 120.0f;
     const float use_left = area.x + area.width - kUseWidth;
+    // A PC can have many drives; the path needs some room, too.
+    const float root_width = std::min(64.0f, (use_left - x - 100.0f) / static_cast<float>(std::max<std::size_t>(roots_.size(), 1u)) - 4.0f);
+    for (std::size_t number = 0; number < roots_.size(); ++number) {
+        const bool card = roots_[number] == "sdmc:/";
+        ui.button({x, area.y, root_width, kBar}, kRootSpot + static_cast<int>(number), card ? "SD CARD" : roots_[number], false);
+        x += root_width + 4.0f;
+    }
     if (importing) {
         ui.label({use_left, area.y, kUseWidth, kBar}, Font::kSmall, "IMPORT A SONG", ui.theme.second);
     } else {

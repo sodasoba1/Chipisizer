@@ -2,6 +2,7 @@
 #define CHIPISIZER_SYNTH_DSP_HPP
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -40,13 +41,13 @@ inline float power_of_two(float x) {
     return y * scale;
 }
 
-// The sine of a place in a turn, 0..1, with less than 0.0002 of error.
+// The sine of a place in a turn, 0..1, with less than 0.00001 of error.
 inline float sine(float turn) {
     float x = turn - std::floor(turn + 0.25f); // -0.25..0.75
     x = x > 0.25f ? 0.5f - x : x;              // -0.25..0.25
     const float y = 6.2831853f * x;
     const float square = y * y;
-    return y * (1.0f - square * (0.16666667f - square * (0.0083333f - square * 0.00019f)));
+    return y * (1.0f - square * (0.16666667f - square * (0.008333333f - square * (0.0001984127f - square * 2.7557319e-6f))));
 }
 
 inline float note_frequency(float note) {
@@ -74,17 +75,71 @@ struct Noise {
     }
 };
 
-// Rounds the corner of a jump, so that there are no false tones.  at: 0..1 in the wave
+// What is missing of a jump, and of a bend, so many samples after it, when nothing above the
+// highest tone may be in it: a jump by one that went through a short, windowed low-pass.
+struct Corners {
+    static constexpr int kReach = 4; // samples on both sides
+    static constexpr int kFine = 64; // places in each
+    static constexpr std::size_t kSize = static_cast<std::size_t>(kReach * kFine) + 2u;
+    std::array<float, kSize> jump{};
+    std::array<float, kSize> bend{};
+
+    Corners() {
+        constexpr double kTop = 0.92; // of the highest tone
+        constexpr double kTurn = 6.283185307179586;
+        std::array<double, kSize> pulse{};
+        for (std::size_t i = 0; i < kSize; ++i) {
+            const double x = std::min(static_cast<double>(i) / kFine, static_cast<double>(kReach));
+            const double window = 0.42 + 0.5 * std::cos(0.5 * kTurn * x / kReach) + 0.08 * std::cos(kTurn * x / kReach);
+            pulse[i] = window * (i == 0u ? 1.0 : std::sin(0.5 * kTurn * kTop * x) / (0.5 * kTurn * kTop * x));
+        }
+        const auto add_up = [](const std::array<double, kSize>& from) { // from the end on
+            std::array<double, kSize> sums{};
+            for (std::size_t i = kSize - 2u; i-- > 0u;) {
+                sums[i] = sums[i + 1u] + 0.5 * (from[i] + from[i + 1u]) / kFine;
+            }
+            return sums;
+        };
+        std::array<double, kSize> tail = add_up(pulse);
+        const double half = 2.0 * tail[0];
+        for (double& each : tail) {
+            each /= half;
+        }
+        const std::array<double, kSize> twice = add_up(tail);
+        for (std::size_t i = 0; i < kSize; ++i) {
+            jump[i] = static_cast<float>(tail[i]);
+            bend[i] = static_cast<float>(twice[i]);
+        }
+    }
+    // x: samples, 0..kReach
+    static float at(const std::array<float, kSize>& table, float x) {
+        const float place = x * kFine;
+        const auto whole = static_cast<std::size_t>(place);
+        return table[whole] + (place - static_cast<float>(whole)) * (table[whole + 1u] - table[whole]);
+    }
+};
+inline const Corners kCorners;
+
+// Rounds the corner of a jump by two, so that there are no false tones.  at: 0..1 in the wave
 inline float corner(float at, float step) {
-    if (at < step) {
-        const float x = at / step;
-        return x + x - x * x - 1.0f;
+    float result = 0.0f;
+    if (const float after = at; after < Corners::kReach * step) {
+        result -= 2.0f * Corners::at(kCorners.jump, after / step);
     }
-    if (at > 1.0f - step) {
-        const float x = (at - 1.0f) / step;
-        return x * x + x + x + 1.0f;
+    if (const float before = 1.0f - at; before < Corners::kReach * step) {
+        result += 2.0f * Corners::at(kCorners.jump, std::max(before / step, 0.0f));
     }
-    return 0.0f;
+    return result;
+}
+
+// The same for a line that changes its direction; times how much its slope changes in a sample.
+inline float bend_corner(float at, float step) {
+    const float away = std::min(at, 1.0f - at);
+    float result = away < Corners::kReach * step ? Corners::at(kCorners.bend, std::max(away / step, 0.0f)) : 0.0f;
+    if (const float other = 1.0f - away; other < Corners::kReach * step) { // the next one is near, too
+        result += Corners::at(kCorners.bend, other / step);
+    }
+    return result;
 }
 
 struct Oscillator {
@@ -106,8 +161,11 @@ struct Oscillator {
         return (at < width ? 1.0f : -1.0f) + corner(at, step) - corner(other, step)
             - (2.0f * width - 1.0f); // without a steady part
     }
-    float triangle() const { return 4.0f * std::fabs(at - 0.5f) - 1.0f; }
-    float sine() const { return std::sin(2.0f * kPi * at); }
+    float triangle(float step) const {
+        const float other = at < 0.5f ? at + 0.5f : at - 0.5f;
+        return 4.0f * std::fabs(at - 0.5f) - 1.0f + 8.0f * step * (bend_corner(other, step) - bend_corner(at, step));
+    }
+    float sine() const { return synth::sine(at); }
 };
 
 // Four stages in a row with a way back, as in the famous synthesizers.

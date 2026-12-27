@@ -25,7 +25,8 @@ struct JukeboxOptions {
     JukeboxShow show = JukeboxShow::kAll;
     JukeboxOrder order = JukeboxOrder::kList;
     JukeboxView view = JukeboxView::kFolders;
-    int chip_seconds = 150; // until music without an end goes over to the next; 0 = never
+    // Music that goes around for ever is over when all of it was heard twice, or it never is.
+    bool endless = false;
 };
 
 // Files in an order of the user's own.  Those outside of the music folder have a whole path.
@@ -169,8 +170,12 @@ public:
     bool paused() const { return paused_; }
     float seconds() const { return seconds_; }
     void set_seconds(float seconds) { seconds_ = seconds; }
-    // How long the track goes on in all, if its music has this length; 0 for no end.
+    // How long the track goes on in all, if its music has this length; 0 for no end or if it is not known.
     float play_length(const JukeboxOptions& options, float length) const;
+    // When a track that goes around for ever has said everything, in seconds; 0 while nobody knows.
+    void set_end(float seconds) { end_ = seconds; }
+    bool goes_around() const { return playing_ >= 0 && has_no_end(current_.kind); }
+    float end() const { return end_; }
     // Goes up each time that a track has to start from the beginning.
     std::uint32_t starts() const { return starts_; }
     // Chip tunes never end by themselves, so they fade out.
@@ -212,11 +217,14 @@ private:
     bool paused_ = false;
     float seconds_ = 0.0f;
     float silence_ = 0.0f;
+    float end_ = 0.0f;
+    float patience_ = 0.0f; // the end if nobody finds one
     int failures_ = 0; // in a row, so that a list of broken files comes to an end
     std::uint32_t starts_ = 0;
     std::minstd_rand generator_{seed()};
 
     static std::minstd_rand::result_type seed();
+    float fade_at(const JukeboxOptions& options) const; // 0 for never
     std::size_t file_count() const { return files_ == nullptr ? 0u : files_->files.size(); }
     // The name of a file, or nullptr for a track of the game.
     const std::string* file_of(std::uint32_t id) const;

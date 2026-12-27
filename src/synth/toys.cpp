@@ -86,7 +86,7 @@ void Arpeggiator::tick(int step, int tick, const std::function<void(int, bool, f
 // --- Toys --------------------------------------------------------------------------------
 
 const char* toy_name(Toy toy) {
-    constexpr const char* kNames[] = {"HARP", "GRID OF LIFE", "BOUNCE", "ORBITS", "EUCLID"};
+    constexpr const char* kNames[] = {"HARP", "GRID OF LIFE", "BOUNCE", "ORBITS", "EUCLID", "SHAPES"};
     return kNames[static_cast<std::size_t>(toy)];
 }
 
@@ -94,7 +94,8 @@ const char* toy_about(Toy toy) {
     constexpr const char* kTexts[] = {
         "CHOOSE A CHORD, THEN STROKE THE STRINGS", "DRAW CELLS. WITH LIFE THEY BREED AND DIE",
         "EVERY WALL IS A NOTE. TILT THE CONSOLE TO ROLL THEM", "EACH PLANET SOUNDS WHEN IT PASSES THE TOP",
-        "HITS AS EVEN AS THEY CAN BE, IN RINGS THAT DRIFT"};
+        "HITS AS EVEN AS THEY CAN BE, IN RINGS THAT DRIFT",
+        "EACH DRUM IS A SHAPE ON A DIAL OF TWO BARS"};
     return kTexts[static_cast<std::size_t>(toy)];
 }
 
@@ -155,6 +156,78 @@ bool Toys::euclid(const Ring& ring, long step) {
     return ring.hits > 0 && at * ring.hits % ring.steps < ring.hits;
 }
 
+namespace {
+
+struct Beat {
+    const char* name;
+    std::array<int, Toys::kLanes> drums;
+    std::array<const char*, Toys::kLanes> steps; // X is an accent
+};
+constexpr Beat kBeatList[Toys::kBeats] = {
+    {"BIG BEAT", {0, 1, 8, 9},
+     {"X-----x---x-----X--x--x---x-----", "----X-------X--x----X-------X-x-", "--x---x---x---x---x---x---x---x-",
+      "X-------------------------------"}},
+    {"HOUSE", {0, 6, 8, 7},
+     {"X---X---X---X---X---X---X---X---", "----X-------X-------X-------X--x", "--X---X---X---X---X---X---X---X-",
+      "x--x---x--x----xx--x---x--x--x--"}},
+    {"ELECTRO", {0, 1, 7, 5},
+     {"X-----x---x-----X--x------x-x---", "----X-------X-------X-------X---", "x-x-x-xxx-x-x-x-x-x-x-xxx-x-xxx-",
+      "---x-----x----x----x-----x------"}},
+    {"JUNGLE", {0, 1, 7, 10},
+     {"X-x-------xx----X-x-------x-----", "----X--x-x--X--x----X--x-x----X-", "x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-",
+      "X-------x-------X-------x-----x-"}},
+    {"HALF TIME", {0, 1, 7, 8},
+     {"X--------x------X--x------x-----", "--------X---------------X-------", "x-x-x-x-x-xxx-x-x-x-x-x-x-x-xxxx",
+      "--------------x---------------x-"}},
+    {"POLYGONS", {0, 1, 7, 5}, // even shapes: a square, a triangle, five and seven corners
+     {"X-------X-------X-------X-------", "x----------x---------x----------", "x-----x------x-----x------x-----",
+      "x----x----x---x----x----x---x---"}},
+};
+
+} // namespace
+
+const char* Toys::beat_name(int beat) { return kBeatList[std::clamp(beat, 0, kBeats - 1)].name; }
+
+void Toys::use_beat(int beat) {
+    beat_ = std::clamp(beat, 0, kBeats - 1);
+    const Beat& from = kBeatList[beat_];
+    for (std::size_t number = 0; number < lanes.size(); ++number) {
+        Lane lane{from.drums[number], 0u, 0u, true};
+        for (int step = 0; step < kDial; ++step) {
+            const char what = from.steps[number][step];
+            lane.hits |= what != '-' ? 1u << step : 0u;
+            lane.accents |= what == 'X' ? 1u << step : 0u;
+        }
+        lanes[number] = lane;
+    }
+}
+
+void Toys::mix_beat(std::uint32_t seed) {
+    Noise noise{seed * 2654435761u | 1u};
+    for (int i = 0; i < 8; ++i) {
+        (void)noise.next();
+    }
+    // From the first lane on: kicks like the beat, snares two and four, the others what is between
+    constexpr float kChance[kLanes][4] = {{0.75f, 0.06f, 0.3f, 0.12f}, {0.1f, 0.08f, 0.06f, 0.12f},
+                                          {0.5f, 0.15f, 0.8f, 0.15f}, {0.05f, 0.12f, 0.1f, 0.18f}};
+    for (std::size_t number = 0; number < lanes.size(); ++number) {
+        Lane& lane = lanes[number];
+        lane.hits = lane.accents = 0u;
+        for (int step = 0; step < kDial; ++step) {
+            const bool must = (number == 0 && step == 0) || (number == 1 && step % 8 == 4);
+            if (must || 0.5f + 0.5f * noise.next() < kChance[number][step % 4]) {
+                lane.hits |= 1u << step;
+                lane.accents |= must ? 1u << step : 0u;
+            }
+        }
+    }
+}
+
+void Toys::turn(Lane& lane) {
+    lane.hits = lane.hits << 1u | lane.hits >> 31u;
+    lane.accents = lane.accents << 1u | lane.accents >> 31u;
+}
+
 void Toys::tick(int step, int tick) {
     const auto on = [&](Toy toy) { return runs[static_cast<std::size_t>(toy)]; };
     if (tick == 0) {
@@ -176,6 +249,28 @@ void Toys::tick(int step, int tick) {
         }
     }
     constexpr float kPart = 1.0f / kTicks;
+    if (!on(Toy::kShapes)) {
+        dial_step_ = -1; // the next time from the first bar on
+        dial_ = -1.0f;
+    } else {
+        for (Lane& lane : lanes) {
+            lane.light *= 0.9f;
+        }
+        if (tick == 0) {
+            // The other bar begins when the steps of the studio start again
+            const int bar = dial_step_ < 0 ? 0 : step <= dial_step_ % kSteps ? 1 - dial_step_ / kSteps : dial_step_ / kSteps;
+            dial_step_ = bar * kSteps + step;
+            const std::uint32_t bit = 1u << dial_step_;
+            for (Lane& lane : lanes) {
+                if (lane.on && (lane.hits & bit) != 0u && hit) {
+                    lane.light = 1.0f;
+                    lane.lit = dial_step_;
+                    hit(lane.drum, (lane.accents & bit) != 0u);
+                }
+            }
+        }
+        dial_ = dial_step_ < 0 ? -1.0f : static_cast<float>(dial_step_) + static_cast<float>(tick) * kPart;
+    }
     if (on(Toy::kOrbits)) {
         for (Planet& planet : planets) {
             planet.light *= 0.93f;

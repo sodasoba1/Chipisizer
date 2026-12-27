@@ -56,7 +56,7 @@ private:
     };
 
     recca::platform::JukeboxPlayer& player_;
-    recca::BeatKind kind_ = recca::BeatKind::kSong;
+    recca::BeatKind kind_ = recca::BeatKind::kBreaks;
     int seed_ = 0;
     int lesson_ = 0;
     bool lessons_ = true; // the sheet is open
